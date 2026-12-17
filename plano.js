@@ -205,6 +205,9 @@ function paredesDeSala(s) {
     && enBorde((w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2));
 }
 
+/** Tu casa (mi-casa.js), copiada para poder cambiarla */
+const miCasa = () => JSON.parse(JSON.stringify(window.MI_CASA));
+
 /* ---------- Casa de ejemplo ---------- */
 function ejemplo() {
   casa = casaVacia();
@@ -811,6 +814,7 @@ $('#menu').onclick = () => {
     <div class="menu-btns">
       <button type="button" class="btn" data-m="exportar">⬇ Guardar copia</button>
       <label class="btn">⬆ Abrir copia<input type="file" id="m-importar" accept=".json,application/json" hidden></label>
+      <button type="button" class="btn" data-m="micasa">🏡 Mi casa</button>
       <button type="button" class="btn" data-m="ejemplo">🏠 Casa de ejemplo</button>
       <button type="button" class="btn peligro" data-m="vacio">🗑 Empezar de cero</button>
     </div>`, e => {
@@ -830,10 +834,11 @@ $('#menu').onclick = () => {
       a.href = URL.createObjectURL(new Blob([JSON.stringify(casa, null, 1)], { type: 'application/json' }));
       a.download = 'mi-casa.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       return;
-    } else if (m === 'ejemplo' || m === 'vacio') {
-      if (!confirm(m === 'vacio' ? '¿Borrar todo el plano y empezar de cero?' : '¿Cambiar tu plano por la casa de ejemplo?')) return;
+    } else if (m === 'ejemplo' || m === 'vacio' || m === 'micasa') {
+      if (!confirm(m === 'vacio' ? '¿Borrar todo el plano y empezar de cero?' : m === 'micasa' ? '¿Volver al plano de tu casa tal como venía?' : '¿Cambiar tu plano por la casa de ejemplo?')) return;
       antes();
-      if (m === 'vacio') { casa = casaVacia(); plantaId = casa.plantas[0].id; } else ejemplo();
+      if (m === 'vacio') casa = casaVacia(); else if (m === 'micasa') casa = miCasa(); else ejemplo();
+      plantaId = casa.plantas[0].id;
       setTimeout(encuadrar);
     }
     sel = null; guardar(); cerrarHoja(); pintarTodo();
@@ -894,7 +899,8 @@ window.ARQ = {
 /* ---------- Arranque ---------- */
 casa = cargar();
 const nuevo = !casa;
-if (nuevo) ejemplo(); else plantaId = casa.plantas[0].id;
+if (nuevo) casa = window.MI_CASA ? miCasa() : ejemplo();
+plantaId = casa.plantas[0].id;
 leerColores();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { leerColores(); dibujar(); });
 addEventListener('resize', ajustar);

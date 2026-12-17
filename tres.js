@@ -210,11 +210,6 @@ function empujar(px, py, qx, qy, R) {
 function chocar(x, y, pies) {
   const i = plantaEn(pies);
   for (let vuelta = 0; vuelta < 3; vuelta++) {
-    for (const m of muros) {
-      if (m.i !== i) continue;
-      const p = A.proyectar(x, y, m.x1, m.y1, m.x2, m.y2), r = empujar(x, y, p.qx, p.qy, RADIO + m.r);
-      if (r) [x, y] = r;
-    }
     for (const o of [...casa().muebles, ...casa().escaleras]) {
       if (A.plantaIdx(o.p) !== i) continue;
       const esEsc = !o.tipo;
@@ -236,8 +231,26 @@ function chocar(x, y, pies) {
       }
       [x, y] = A.deLocal(o, u, v);
     }
+    // Las paredes, lo último: mandan sobre todo lo demás
+    for (const m of muros) {
+      if (m.i !== i) continue;
+      const p = A.proyectar(x, y, m.x1, m.y1, m.x2, m.y2), r = empujar(x, y, p.qx, p.qy, RADIO + m.r);
+      if (r) [x, y] = r;
+    }
   }
   return [x, y];
+}
+/** ¿El paso de A a B atraviesa alguna pared? (entonces no se da) */
+function cruzaMuro(ax, ay, bx, by, pies) {
+  const i = plantaEn(pies), dx = bx - ax, dy = by - ay;
+  for (const m of muros) {
+    if (m.i !== i) continue;
+    const ex = m.x2 - m.x1, ey = m.y2 - m.y1, den = dx * ey - dy * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((m.x1 - ax) * ey - (m.y1 - ay) * ex) / den, u = ((m.x1 - ax) * dy - (m.y1 - ay) * dx) / den;
+    if (t > 0 && t <= 1 && u >= 0 && u <= 1) return true;
+  }
+  return false;
 }
 
 /* ---------- Bucle ---------- */
@@ -258,7 +271,8 @@ function paso() {
   if (fw || st) {
     const s = Math.sin(jug.yaw), c = Math.cos(jug.yaw);
     const nx = jug.x + (-s * fw + c * st) * vel, ny = jug.z + (-c * fw - s * st) * vel;
-    [jug.x, jug.z] = chocar(nx, ny, jug.y);
+    const [cx, cy] = chocar(nx, ny, jug.y);
+    if (!cruzaMuro(jug.x, jug.z, cx, cy, jug.y)) [jug.x, jug.z] = [cx, cy];
   }
   // Gravedad y escalones
   const sue = sueloEn(jug.x, jug.z, jug.y);
