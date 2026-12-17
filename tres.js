@@ -254,6 +254,7 @@ function cruzaMuro(ax, ay, bx, by, pies) {
 }
 
 /* ---------- Bucle ---------- */
+paso.n = 0;
 function paso() {
   if (!corriendo) return;
   requestAnimationFrame(paso);
@@ -282,6 +283,7 @@ function paso() {
   cam.rotation.set(jug.pitch, jug.yaw, 0, 'YXZ');
   if (llevando) llevar();
   if (marco) marco.update();
+  if (!(++paso.n % 15)) botonesHistoria3d();
   const pl = plantas()[plantaEn(jug.y)];
   if (ui.info.dataset.p !== pl.id) { ui.info.dataset.p = pl.id; ui.info.textContent = pl.nombre; }
   ren.render(escena, cam);
@@ -350,10 +352,10 @@ function cerrarPanel() {
 }
 
 /* Llevar algo con la vista: va a donde miras */
-function empezarLlevar(s) {
+function empezarLlevar(s, nuevo = false) {
   const o = A.casa[{ mueble: 'muebles', hueco: 'huecos', escalera: 'escaleras' }[s.k]].find(x => x.id === s.id);
   if (!o) return;
-  A.antes();
+  if (!nuevo) A.antes();
   llevando = { k: s.k, o };
   ui.panel.hidden = true; ui.llevar.hidden = false; ui.ayuda.hidden = true;
   $('[data-giro="-15"]', ui.llevar).hidden = $('[data-giro="15"]', ui.llevar).hidden = s.k === 'hueco';
@@ -411,6 +413,17 @@ function soltarLlevado() {
   elegir(s);
 }
 
+/** Deshacer o rehacer desde el 3D: se vuelve a construir la casa tal como quedó */
+function historia(f) {
+  if (llevando) { llevando = null; ui.llevar.hidden = true; }
+  f();
+  cerrarPanel(); construirTodo(); botonesHistoria3d();
+}
+function botonesHistoria3d() {
+  const [a, b] = A.hayHistoria();
+  $('#deshacer3d').disabled = !a; $('#rehacer3d').disabled = !b;
+}
+
 /* ---------- Controles ---------- */
 function enlazar() {
   const c = ui.canvas;
@@ -437,6 +450,7 @@ function enlazar() {
     teclas.add(k);
     if (llevando && (k === 'q' || k === 'e')) girarLlevado(k === 'q' ? -15 : 15);
     if (k === 'escape' && llevando) soltarLlevado();
+    if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); historia(k === 'y' || e.shiftKey ? A.rehacer : A.deshacer); }
   });
   addEventListener('keyup', e => teclas.delete(e.key.toLowerCase()));
   addEventListener('blur', () => teclas.clear());
@@ -484,6 +498,8 @@ function enlazar() {
   c.addEventListener('pointerup', finMirar); c.addEventListener('pointercancel', finMirar);
 
   $('#salir3d').onclick = salir;
+  $('#deshacer3d').onclick = () => historia(A.deshacer);
+  $('#rehacer3d').onclick = () => historia(A.rehacer);
   $('#soltar').onclick = soltarLlevado;
   for (const b of ui.llevar.querySelectorAll('[data-giro]')) b.onclick = () => girarLlevado(Number(b.dataset.giro));
   $('#mas3d').onclick = () => {
@@ -493,7 +509,7 @@ function enlazar() {
       A.antes();
       const m = A.crearMueble(tipo, jug.x - Math.sin(jug.yaw) * 1.8, jug.z - Math.cos(jug.yaw) * 1.8, plantas()[i].id, A.redondear(((-jug.yaw * 180 / Math.PI) % 360 + 540) % 360, 15) % 360);
       A.guardar(); construirTodo(); cerrarPanel();
-      empezarLlevar({ k: 'mueble', id: m.id });
+      empezarLlevar({ k: 'mueble', id: m.id }, true);
     });
   };
   addEventListener('resize', ajustar);
@@ -509,7 +525,7 @@ function crearUI() {
   const d = document.createElement('div');
   d.id = 'juego'; d.hidden = true;
   d.innerHTML = `<canvas id="c3d"></canvas><div class="mira"></div>
-    <div class="hud-arriba"><button type="button" class="btn" id="salir3d">✕ Plano</button><span id="info3d"></span><button type="button" class="btn" id="mas3d">+ Mueble</button></div>
+    <div class="hud-arriba"><button type="button" class="btn" id="salir3d">✕ Plano</button><span id="info3d"></span><span class="hud-der"><button type="button" class="btn icono" id="deshacer3d" aria-label="Deshacer">↶</button><button type="button" class="btn icono" id="rehacer3d" aria-label="Rehacer">↷</button><button type="button" class="btn" id="mas3d">+ Mueble</button></span></div>
     <div id="joy"><div class="joy-pomo"></div></div>
     <div id="llevar" hidden><button type="button" class="btn" data-giro="-15">↺</button><button type="button" class="btn" id="soltar">✔ Soltar</button><button type="button" class="btn" data-giro="15">↻</button></div>
     <div id="ayuda3d"><b>Haz clic para jugar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón</div>

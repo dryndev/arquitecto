@@ -893,7 +893,7 @@ function alSalir3D({ x, y, planta }) {
 }
 window.ARQ = {
   get casa() { return casa; }, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
-  antes, guardar, panelHTML, enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
+  antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
 /* ---------- Arranque ---------- */
