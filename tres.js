@@ -143,16 +143,33 @@ function construirEscalera(e) {
   const b = A.base(i), alto = casa().plantas[i].alto, n = Math.max(2, Math.round(alto / 0.18)), ref = { k: 'escalera', id: e.id };
   const G = new THREE.Group();
   G.position.set(e.x, b, e.y); G.rotation.y = -e.rot * Math.PI / 180;
-  const fondo = e.fo / n;
-  for (let k = 0; k < n; k++) {
-    pieza(G, CAJA, -e.an / 2, (k + 1) * alto / n - 0.05, -e.fo / 2 + k * fondo, e.an / 2, (k + 1) * alto / n, -e.fo / 2 + (k + 1) * fondo + 0.02, mat('#a0764c'), ref);
-    pieza(G, CAJA, -e.an / 2, 0, -e.fo / 2 + k * fondo, e.an / 2, (k + 1) * alto / n - 0.05, -e.fo / 2 + (k + 1) * fondo, mat('#e9e4da'), ref);
+  const MAD = mat('#a0764c'), LOSA = mat('#e9e4da');
+  /** Un tramo: de v0 a v1 (puede ir hacia atrás), entre u0 y u1, subiendo de h0 a h1. Peldaños con una losa debajo
+   *  (no macizos), para que quepa otro tramo por debajo. */
+  const tramo = (u0, u1, v0, v1, h0, h1) => {
+    const m = Math.max(2, Math.round((h1 - h0) / 0.18)), dv = (v1 - v0) / m;
+    for (let k = 0; k < m; k++) {
+      const top = h0 + (k + 1) * (h1 - h0) / m, a = v0 + k * dv, c = v0 + (k + 1) * dv + Math.sign(dv) * 0.02;
+      pieza(G, CAJA, u0, top - 0.05, Math.min(a, c), u1, top, Math.max(a, c), MAD, ref);
+      pieza(G, CAJA, u0, Math.max(h0, top - 0.32), Math.min(a, c), u1, top - 0.05, Math.max(a, c), LOSA, ref);
+    }
+  };
+  if (e.forma === 'u') {
+    const s1 = A.ladoPrimero(e), R = A.rellanoDe(e), L = e.fo - R, v0 = -e.fo / 2, mitad = alto / 2;
+    const [a0, a1] = s1 < 0 ? [-e.an / 2, -0.03] : [0.03, e.an / 2], [b0, b1] = s1 < 0 ? [0.03, e.an / 2] : [-e.an / 2, -0.03];
+    tramo(a0, a1, v0, v0 + L, 0, mitad);
+    pieza(G, CAJA, -e.an / 2, mitad - 0.3, v0 + L, e.an / 2, mitad, e.fo / 2, LOSA, ref);
+    pieza(G, CAJA, -e.an / 2, mitad - 0.05, v0 + L, e.an / 2, mitad, e.fo / 2, MAD, ref);
+    tramo(b0, b1, v0 + L, v0, mitad, alto);
+    // Muro entre los dos tramos (hasta el rellano) y su barandilla
+    pieza(G, CAJA, -0.03, 0, v0, 0.03, mitad + 0.9, v0 + L, LOSA, ref);
+  } else {
+    tramo(-e.an / 2, e.an / 2, -e.fo / 2, e.fo / 2, 0, alto);
+    // Barandilla a un lado
+    const bar = new THREE.Mesh(CAJA, mat('#555')), lg = Math.hypot(e.fo, alto);
+    bar.scale.set(0.04, 0.05, lg); bar.position.set(e.an / 2 - 0.03, alto / 2 + 0.9, 0); bar.rotation.x = -Math.atan2(alto, e.fo);
+    bar.userData.ref = ref; G.add(bar);
   }
-  // Barandilla a un lado
-  const bar = new THREE.Mesh(CAJA, mat('#555'));
-  const lg = Math.hypot(e.fo, alto);
-  bar.scale.set(0.04, 0.05, lg); bar.position.set(e.an / 2 - 0.03, alto / 2 + 0.9, 0); bar.rotation.x = -Math.atan2(alto, e.fo);
-  bar.userData.ref = ref; G.add(bar);
   grupos.set('escalera:' + e.id, G);
   mundo.add(G);
 }
@@ -194,8 +211,10 @@ function sueloEn(x, y, pies) {
       if (hay) mejor = Math.max(mejor, b);
     }
     for (const e of casa().escaleras) {
-      if (e.p !== pl.id || !A.enRect(e, x, y)) continue;
-      const v = A.aLocal(e, x, y)[1], h = b + Math.max(0, Math.min(1, (v + e.fo / 2) / e.fo)) * pl.alto;
+      if (e.p !== pl.id) continue;
+      const f = A.fracEscalera(e, x, y);
+      if (f == null) continue;
+      const h = b + f * pl.alto;
       if (h <= pies + PASO) mejor = Math.max(mejor, h);
     }
   });
@@ -210,16 +229,11 @@ function empujar(px, py, qx, qy, R) {
 function chocar(x, y, pies) {
   const i = plantaEn(pies);
   for (let vuelta = 0; vuelta < 3; vuelta++) {
-    for (const o of [...casa().muebles, ...casa().escaleras]) {
+    for (const o of casa().muebles) {
       if (A.plantaIdx(o.p) !== i) continue;
-      const esEsc = !o.tipo;
-      if (!esEsc && (o.al < 0.25 || o === llevando?.o)) continue;
+      if (o.al < 0.25 || o === llevando?.o) continue;
       let [u, v] = A.aLocal(o, x, y);
       if (Math.abs(u) > o.an / 2 + RADIO || Math.abs(v) > o.fo / 2 + RADIO) continue;
-      if (esEsc) { // Por la escalera se sube; solo choca por los lados, donde ya está alta
-        const h = A.base(i) + Math.max(0, Math.min(1, (Math.max(-o.fo / 2, Math.min(o.fo / 2, v)) + o.fo / 2) / o.fo)) * plantas()[i].alto;
-        if (h <= pies + PASO) continue;
-      }
       const qu = Math.max(-o.an / 2, Math.min(o.an / 2, u)), qv = Math.max(-o.fo / 2, Math.min(o.fo / 2, v));
       if (qu === u && qv === v) { // Dentro: sale por el lado más cercano
         const pu = o.an / 2 - Math.abs(u), pv = o.fo / 2 - Math.abs(v);
@@ -239,6 +253,26 @@ function chocar(x, y, pies) {
     }
   }
   return [x, y];
+}
+/** Las escaleras: no se puede meter el cuerpo donde el peldaño está más alto que un escalón (los lados, el otro tramo)
+ *  ni caer al hueco desde arriba */
+function chocaEscalera(x, y, pies) {
+  const pruebas = [[0, 0], [0.18, 0], [-0.18, 0], [0, 0.18], [0, -0.18]];
+  let dentroDeAlguna = false;
+  for (const e of casa().escaleras) {
+    const i = A.plantaIdx(e.p);
+    if (i < 0) continue;
+    const b = A.base(i), alto = plantas()[i].alto;
+    for (const [dx, dy] of pruebas) {
+      const f = A.fracEscalera(e, x + dx, y + dy);
+      if (f == null) continue;
+      if (!dx && !dy) dentroDeAlguna = true;
+      const h = b + f * alto;
+      // Choca con el escalón (o la losa de debajo) que te quedaría a la altura del cuerpo
+      if (h > pies + PASO && h - 0.35 < pies + 1.75) return true;
+    }
+  }
+  return dentroDeAlguna && sueloEn(x, y, pies) < pies - PASO;
 }
 /** ¿El paso de A a B atraviesa alguna pared? (entonces no se da) */
 function cruzaMuro(ax, ay, bx, by, pies) {
@@ -273,11 +307,17 @@ function paso() {
     const s = Math.sin(jug.yaw), c = Math.cos(jug.yaw);
     const nx = jug.x + (-s * fw + c * st) * vel, ny = jug.z + (-c * fw - s * st) * vel;
     const [cx, cy] = chocar(nx, ny, jug.y);
-    if (!cruzaMuro(jug.x, jug.z, cx, cy, jug.y)) [jug.x, jug.z] = [cx, cy];
+    // Si no se puede ir ahí, se intenta resbalar a lo largo (solo en x o solo en y)
+    for (const [px, py] of [[cx, cy], [cx, jug.z], [jug.x, cy]]) {
+      if ((px === jug.x && py === jug.z) || cruzaMuro(jug.x, jug.z, px, py, jug.y) || chocaEscalera(px, py, jug.y)) continue;
+      [jug.x, jug.z] = [px, py];
+      break;
+    }
   }
   // Gravedad y escalones
   const sue = sueloEn(jug.x, jug.z, jug.y);
-  if (sue >= jug.y) { jug.y = sue; jug.vy = 0; }
+  // Pegado al suelo al bajar escalones (si no vienes cayendo); si el bajón es grande, cae
+  if (sue >= jug.y - (jug.vy === 0 ? PASO : 0)) { jug.y = sue; jug.vy = 0; }
   else { jug.vy -= 9.8 * dt; jug.y = Math.max(sue, jug.y + jug.vy * dt); if (jug.y === sue) jug.vy = 0; }
   cam.position.set(jug.x, jug.y + OJOS, jug.z);
   cam.rotation.set(jug.pitch, jug.yaw, 0, 'YXZ');

@@ -56,7 +56,8 @@ const HUECOS = {
  *   huecos: [{ id, pared, tipo, t (metros desde el inicio de la pared hasta el centro), an, al, base, lado, inv }],
  *   salas: [{ id, p, nombre, pts: [[x, y]…], color }],
  *   muebles: [{ id, p, tipo, x, y, rot (grados), an, fo, al, color }],
- *   escaleras: [{ id, p, x, y, rot, an, fo }] (suben hacia su frente, hasta la planta de encima) } */
+ *   escaleras: [{ id, p, x, y, rot, an, fo, forma ('recta' | 'u'), giro (-1 | 1) }] (suben hacia su frente, hasta la planta de encima;
+ *     en U: un tramo sube por un lado, gira en un rellano al fondo y el otro tramo vuelve por el otro lado) } */
 let casa;
 const LISTA = { pared: 'paredes', hueco: 'huecos', sala: 'salas', mueble: 'muebles', escalera: 'escaleras' };
 const obj = (k, id) => k && casa[LISTA[k]]?.find(o => o.id === id);
@@ -191,6 +192,18 @@ function crearEscalera(x, y) {
   const e = { id: uid(), p: plantaId, x: redondear(x, 0.05), y: redondear(y, 0.05), rot: 0, an: 0.9, fo: 3.2 };
   casa.escaleras.push(e);
   return e;
+}
+/** Escalera en U: dos tramos paralelos (cada uno la mitad del ancho) y un rellano al fondo */
+const rellanoDe = e => Math.min(e.an / 2, e.fo * 0.45);
+const ladoPrimero = e => (e.giro || -1) < 0 ? -1 : 1;   // en qué mitad (u < 0 o u > 0) está el primer tramo
+/** Lo que has subido en un punto de la escalera (0 abajo, 1 arriba), o null fuera de ella */
+function fracEscalera(e, x, y) {
+  if (!enRect(e, x, y)) return null;
+  const [u, v] = aLocal(e, x, y), vv = Math.max(0, Math.min(e.fo, v + e.fo / 2));
+  if (e.forma !== 'u') return vv / e.fo;
+  const L = e.fo - rellanoDe(e);
+  if (vv >= L) return 0.5;
+  return Math.sign(u || ladoPrimero(e)) === ladoPrimero(e) ? 0.5 * vv / L : 0.5 + 0.5 * (L - vv) / L;
 }
 function borrar(k, id) {
   const o = obj(k, id);
@@ -360,18 +373,35 @@ function dibujarMueble(m) {
 }
 function dibujarEscalera(e, deAbajo) {
   const marcado = esSel('escalera', e.id), pl = casa.plantas[plantaIdx(e.p)];
-  const n = Math.max(2, Math.round(pl.alto / 0.18));
   poligono(esquinas(e));
   if (!deAbajo) { cx.fillStyle = colores.fondo; cx.fill(); }
   cx.strokeStyle = marcado ? colores.sel : colores.pared; cx.lineWidth = marcado ? 2.5 : 1.5;
   if (deAbajo) cx.setLineDash([5, 4]);
   cx.stroke();
-  for (let k = 1; k < n; k++) { const v = -e.fo / 2 + e.fo * k / n; linea(...deLocal(e, -e.an / 2, v), ...deLocal(e, e.an / 2, v)); }
-  // Flecha: hacia dónde sube
-  cx.lineWidth = 2; linea(...deLocal(e, 0, -e.fo / 2 + 0.15), ...deLocal(e, 0, e.fo / 2 - 0.15));
-  linea(...deLocal(e, -0.18, e.fo / 2 - 0.4), ...deLocal(e, 0, e.fo / 2 - 0.15)); linea(...deLocal(e, 0.18, e.fo / 2 - 0.4), ...deLocal(e, 0, e.fo / 2 - 0.15));
-  cx.setLineDash([]);
-  if (!deAbajo) texto('sube', ...deLocal(e, 0, -e.fo / 2 - 12 / vista.s), { tam: 10 });
+  const flecha = (pts) => {
+    cx.lineWidth = 2; cx.beginPath(); pts.forEach(([u, v], i) => cx[i ? 'lineTo' : 'moveTo'](...aPant(...deLocal(e, u, v)))); cx.stroke();
+    const [[ua, va], [ub, vb]] = pts.slice(-2), d = Math.hypot(ub - ua, vb - va) || 1, dx = (ub - ua) / d, dy = (vb - va) / d;
+    for (const s of [1, -1]) linea(...deLocal(e, ub - dx * 0.25 + dy * 0.15 * s, vb - dy * 0.25 - dx * 0.15 * s), ...deLocal(e, ub, vb));
+  };
+  if (e.forma === 'u') {
+    const s1 = ladoPrimero(e), L = e.fo - rellanoDe(e), n = Math.max(2, Math.round(pl.alto / 2 / 0.18));
+    for (const lado of [s1, -s1]) {
+      const [u0, u1] = lado < 0 ? [-e.an / 2, 0] : [0, e.an / 2];
+      for (let k = 1; k < n; k++) { const v = -e.fo / 2 + L * k / n; linea(...deLocal(e, u0, v), ...deLocal(e, u1, v)); }
+    }
+    linea(...deLocal(e, 0, -e.fo / 2), ...deLocal(e, 0, -e.fo / 2 + L));
+    linea(...deLocal(e, -e.an / 2, -e.fo / 2 + L), ...deLocal(e, e.an / 2, -e.fo / 2 + L));
+    const a = s1 * e.an / 4, c = e.fo / 2 - rellanoDe(e) / 2;
+    flecha([[a, -e.fo / 2 + 0.12], [a, c], [-a, c], [-a, -e.fo / 2 + 0.12]]);
+    cx.setLineDash([]);
+    if (!deAbajo) texto('sube', ...deLocal(e, a, -e.fo / 2 - 12 / vista.s), { tam: 10 });
+  } else {
+    const n = Math.max(2, Math.round(pl.alto / 0.18));
+    for (let k = 1; k < n; k++) { const v = -e.fo / 2 + e.fo * k / n; linea(...deLocal(e, -e.an / 2, v), ...deLocal(e, e.an / 2, v)); }
+    flecha([[0, -e.fo / 2 + 0.15], [0, e.fo / 2 - 0.15]]);
+    cx.setLineDash([]);
+    if (!deAbajo) texto('sube', ...deLocal(e, 0, -e.fo / 2 - 12 / vista.s), { tam: 10 });
+  }
 }
 /* Asas del elemento elegido: puntos que se pueden arrastrar */
 const R_ASA = TACTIL ? 12 : 8;
@@ -660,8 +690,9 @@ function panelHTML(ctx, extra = '') {
   } else if (s.k === 'escalera') {
     const i = plantaIdx(o.p), arriba = casa.plantas[i + 1];
     t = `🪜 Escalera${arriba ? ` · sube a ${esc(arriba.nombre)}` : ''}`;
-    cuerpo = campoNum('an', 'Ancho', o.an) + campoNum('fo', 'Largo', o.fo);
-    botones = giros;
+    cuerpo = `<div class="segmentos dos">${[['recta', '⬆ Recta'], ['u', '⮌ En U']].map(([k, n]) => `<button type="button" class="${(o.forma || 'recta') === k ? 'on' : ''}" data-forma="${k}">${n}</button>`).join('')}</div>`
+      + campoNum('an', 'Ancho', o.an) + campoNum('fo', 'Largo', o.fo);
+    botones = giros + (o.forma === 'u' ? '<button type="button" class="btn" data-a="giro-u">⇄ Girar al otro lado</button>' : '');
   }
   return `<div class="panel-cab"><b>${t}</b><button type="button" class="btn icono" data-a="cerrar" aria-label="Cerrar">✕</button></div>
     ${extra}<div class="campos">${cuerpo}</div>
@@ -701,6 +732,7 @@ function enlazarPanel(cont, ctx) {
     if (!b) return;
     const x = o();
     if (b.dataset.giro) return cambio(y => { y.rot = ((y.rot + Number(b.dataset.giro)) % 360 + 360) % 360; });
+    if (b.dataset.forma) return cambio(y => { y.forma = b.dataset.forma; if (y.forma === 'u') y.giro ||= -1; });
     if (b.dataset.tipo) return cambio(y => {
       const D = HUECOS[b.dataset.tipo];
       y.tipo = b.dataset.tipo; y.al = D.al; y.base = D.base;
@@ -714,6 +746,7 @@ function enlazarPanel(cont, ctx) {
       for (const w of paredesDeSala(x)) borrar('pared', w.id);
       borrar('sala', x.id); ctx.sel = null; guardar(); return ctx.alCambiar('borrado');
     }
+    if (a === 'giro-u') return cambio(y => { y.giro = -(y.giro || -1); });
     if (a === 'sentido') return cambio(y => { if (!y.inv) y.inv = true; else { y.inv = false; y.lado = -y.lado; } });
     if (a === 'duplicar') {
       antes();
@@ -892,7 +925,7 @@ function alSalir3D({ x, y, planta }) {
   guardarVista(); pintarTodo();
 }
 window.ARQ = {
-  get casa() { return casa; }, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
@@ -901,6 +934,14 @@ casa = cargar();
 const nuevo = !casa;
 if (nuevo) casa = window.MI_CASA ? miCasa() : ejemplo();
 plantaId = casa.plantas[0].id;
+// v4: tus escaleras son en U. Si no las has movido, se ponen como en tu casa.
+if (window.MI_CASA) {
+  const viejas = { e10: [1.6, 1.1], e31: [2.51, 1.1] };
+  for (const e of casa.escaleras) {
+    const n = window.MI_CASA.escaleras.find(x => x.id === e.id), v = viejas[e.id];
+    if (n && v && !e.forma && e.x === v[0] && e.y === v[1]) { Object.assign(e, n); guardar(); }
+  }
+}
 leerColores();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { leerColores(); dibujar(); });
 addEventListener('resize', ajustar);
