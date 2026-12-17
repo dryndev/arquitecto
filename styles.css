@@ -163,6 +163,9 @@ h2, h3 { margin: 0; }
 .estado-sync.e-offline::before, .estado-sync.e-local::before { color: var(--muted); }
 details.mano summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .f-conexion { display: grid; gap: 8px; margin-top: 10px; }
+/* v21: más opciones */
+.segmentos.tres { grid-template-columns: repeat(3, 1fr); }
+.nota-menu { margin: 0; font-size: 13px; color: var(--muted); }
 
 #toast {
   position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 80;

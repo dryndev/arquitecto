@@ -100,6 +100,49 @@ function textura(tipo) {
     g.fillStyle = '#ddd'; g.fillRect(0, 0, N, N); ruido(5000, 190, 240, 4);
     g.fillStyle = 'rgba(0,0,0,.4)';
     for (let k = 0; k <= 2; k++) { g.fillRect(k * N / 2 - 2, 0, 4, N); g.fillRect(0, k * N / 2 - 2, N, 4); }
+  } else if (tipo === 'espiga') {
+    // Tablas a 45°, en columnas de 25 cm que cambian de sentido
+    g.fillStyle = '#ddd'; g.fillRect(0, 0, N, N);
+    const cw = N / 4, paso = N / 8, wp = paso / Math.SQRT2, l = cw * Math.SQRT2 + 4;
+    for (let col = 0; col < 4; col++) {
+      g.save(); g.beginPath(); g.rect(col * cw, 0, cw, N); g.clip();
+      const ang = (col % 2 ? 1 : -1) * Math.PI / 4;
+      for (let y = -paso * 2; y <= N + paso * 2; y += paso) {
+        g.save(); g.translate(col * cw + cw / 2, y); g.rotate(ang);
+        const v = rnd(212, 246) | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(-l / 2, -wp / 2, l, wp);
+        g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = 1.5; g.strokeRect(-l / 2, -wp / 2, l, wp);
+        g.restore();
+      }
+      g.restore();
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(col * cw, 0, 1.5, N);
+    }
+  } else if (tipo === 'marmol') {
+    g.fillStyle = '#f1f1ef'; g.fillRect(0, 0, N, N); ruido(3000, 225, 248, 3);
+    for (let k = 0; k < 16; k++) {
+      g.strokeStyle = `rgba(80,80,80,${rnd(0.08, 0.3)})`; g.lineWidth = rnd(0.6, 2.6);
+      let x = rnd(0, N), y = rnd(0, N); g.beginPath(); g.moveTo(x, y);
+      for (let p = 0; p < 6; p++) { const nx = x + rnd(-60, 120), ny = y + rnd(-60, 120); g.quadraticCurveTo(x + rnd(-40, 40), y + rnd(-40, 40), nx, ny); x = nx; y = ny; }
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, 0, N, 1); g.fillRect(0, 0, 1, N); g.fillRect(0, N / 2, N, 1); g.fillRect(N / 2, 0, 1, N);
+  } else if (tipo === 'ajedrez') {
+    const T = N / 4;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const v = (i + j) % 2 ? 58 : 240; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(i * T, j * T, T, T); }
+    ruido(2500, 120, 200, 2);
+  } else if (tipo === 'moqueta') {
+    g.fillStyle = '#d2d2d2'; g.fillRect(0, 0, N, N); ruido(45000, 165, 240, 1.5);
+  } else if (tipo === 'hidraulico') {
+    const T = N / 5;
+    g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, N, N);
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+      const x = i * T, y = j * T;
+      g.fillStyle = '#8a8a8a';
+      for (const [px, py] of [[x, y], [x + T, y], [x, y + T], [x + T, y + T]]) { g.beginPath(); g.arc(px, py, T * 0.3, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = '#b3b3b3'; g.beginPath(); g.moveTo(x + T / 2, y + T * 0.16); g.lineTo(x + T * 0.84, y + T / 2); g.lineTo(x + T / 2, y + T * 0.84); g.lineTo(x + T * 0.16, y + T / 2); g.closePath(); g.fill();
+      g.fillStyle = '#e4e4e4'; g.beginPath(); g.arc(x + T / 2, y + T / 2, T * 0.1, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = 'rgba(0,0,0,.25)';
+    for (let k = 0; k <= 5; k++) { g.fillRect(k * T - 1, 0, 2, N); g.fillRect(0, k * T - 1, N, 2); }
   } else if (tipo === 'cesped') {
     g.fillStyle = '#cfcfcf'; g.fillRect(0, 0, N, N); ruido(16000, 150, 255, 3);
   }
@@ -107,7 +150,8 @@ function textura(tipo) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return (texturas[tipo] = t);
 }
-const tipoSuelo = s => s.suelo || (/garaje/i.test(s.nombre) ? 'cemento' : /ba[ñn]o|aseo|cocina(?! y sal)|terraza|lavader/i.test(s.nombre) ? 'baldosa' : 'parquet');
+const tipoSuelo = s => A.sueloDe(s);
+const BRILLO = { baldosa: 0.45, marmol: 0.25, ajedrez: 0.4, hidraulico: 0.5, moqueta: 1 };
 /* Recortar un suelo o techo por donde pasa una escalera (planos que quitan lo que queda dentro del rectángulo) */
 function planosRecorte(e) {
   const q = A.esquinas(e), planos = [];
@@ -165,6 +209,14 @@ function colocarSol() {
 }
 function quitar(clave) { const g = grupos.get(clave); if (g) { mundo.remove(g); liberar(g); grupos.delete(clave); } }
 
+const ladosCache = new Map();
+/** Materiales de un tramo de pared: el lado de la normal (+z) y el otro (-z) con su color; los cantos, como siempre */
+function matLados(cMas, cMenos) {
+  if (!cMas && !cMenos) return PARED();
+  const k = cMas + '|' + cMenos;
+  if (!ladosCache.has(k)) { const b = PARED(); ladosCache.set(k, [b, b, b, b, cMas ? mat(cMas, { roughness: 0.95 }) : b, cMenos ? mat(cMenos, { roughness: 0.95 }) : b]); }
+  return ladosCache.get(k);
+}
 function construirPared(w) {
   quitar('pared:' + w.id);
   muros = muros.filter(m => m.id !== w.id);
@@ -179,7 +231,23 @@ function construirPared(w) {
   const refP = { k: 'pared', id: w.id };
   const hs = casa().huecos.filter(h => h.pared === w.id).sort((a, c) => a.t - c.t);
   let x = -g / 2, solido = [], cierres = [];
-  const tramo = (a, c, y0, y1, ref = refP) => pieza(G, CAJA, a, y0, -g / 2, c, y1, g / 2, MAT, ref);
+  // Sin color propio, cada lado de la pared lleva el de la habitación que tiene delante (o el de la fachada)
+  const salasP = casa().salas.filter(s => s.p === w.p && !s.piscina), nxp = -uy, nyp = ux;
+  const colorLado = (u, sg) => {
+    const d = g / 2 + 0.06, px = w.x1 + ux * u + nxp * d * sg, py = w.y1 + uy * u + nyp * d * sg;
+    const s = salasP.find(s => A.dentro(px, py, s.pts));
+    if (s?.colorParedes) return s.colorParedes;
+    return !s || s.exterior ? (casa().fachada || null) : (casa().colorInterior || null);
+  };
+  const tramo = (a, c, y0, y1, ref = refP) => {
+    if (w.color) return pieza(G, CAJA, a, y0, -g / 2, c, y1, g / 2, MAT, ref);
+    const n = Math.max(1, Math.ceil((c - a) / 0.1)), L1 = (c - a) / n, trozos = [];
+    for (let j = 0; j < n; j++) {
+      const u = Math.min(L, Math.max(0, a + (j + 0.5) * L1)), cc = [colorLado(u, 1), colorLado(u, -1)], k = cc.join('|'), ult = trozos[trozos.length - 1];
+      if (ult && ult.k === k) ult.e = a + (j + 1) * L1; else trozos.push({ k, cc, s: a + j * L1, e: a + (j + 1) * L1 });
+    }
+    for (const t of trozos) pieza(G, CAJA, t.s, y0, -g / 2, t.e, y1, g / 2, matLados(...t.cc), ref);
+  };
   for (const h of hs) {
     const a = Math.max(x, h.t - h.an / 2), c = Math.min(L, h.t + h.an / 2), refH = { k: 'hueco', id: h.id };
     if (c <= a) continue;
@@ -306,12 +374,12 @@ function construirSala(s) {
   const tex = textura(tipoSuelo(s));
   const gs = new THREE.ShapeGeometry(formaDe(s.pts, enSuelo.agujeros));
   // Las coordenadas de la forma están en metros: la textura se repite cada metro (y -y para que no salga al revés)
-  const mPiso = conRecorte(mat(s.color, { map: tex, roughness: tipoSuelo(s) === 'baldosa' ? 0.45 : 0.7 }), enSuelo.recorte);
+  const mPiso = conRecorte(mat(s.color, { map: tex, roughness: BRILLO[tipoSuelo(s)] ?? 0.7 }), enSuelo.recorte);
   const piso = new THREE.Mesh(gs, mPiso);
   piso.rotation.x = -Math.PI / 2; piso.position.y = b + 0.003; piso.receiveShadow = true;
   piso.userData = { ref, propia: true, matPropio: !!enSuelo.recorte };
   const gt = new THREE.ShapeGeometry(formaDe(s.pts, enTecho.agujeros));
-  const techo = new THREE.Mesh(gt, conRecorte(TECHO(), enTecho.recorte));
+  const techo = new THREE.Mesh(gt, conRecorte(s.techo ? mat(s.techo, { side: THREE.BackSide, roughness: 1, emissive: '#3a3936' }) : TECHO(), enTecho.recorte));
   techo.rotation.x = -Math.PI / 2; techo.position.y = b + alto - 0.003;
   techo.userData = { propia: true, matPropio: !!enTecho.recorte };
   G.add(piso);
@@ -383,10 +451,11 @@ function construirMueble(m) {
   const G = new THREE.Group();
   G.position.set(m.x, A.base(i), m.y); G.rotation.y = -m.rot * Math.PI / 180;
   const poner = (P, piezas) => { for (const [f, x0, y0, z0, x1, y1, z1, c] of piezas) {
-    const material = c === 'm' ? mat(m.color) : c === 'cristal' ? CRISTAL() : mat(c);
+    const material = c === 'm' ? mat(m.color) : c === 't' ? mat(m.color2 || C.c2 || m.color) : c === 'cristal' ? CRISTAL()
+      : c === 'vidrio' ? mat('#a9d6e0', { transparent: true, opacity: 0.5, roughness: 0.05 }) : mat(c);
     pieza(P, FORMAS[f], (x0 - 0.5) * m.an, y0 * m.al, (z0 - 0.5) * m.fo, (x1 - 0.5) * m.an, y1 * m.al, (z1 - 0.5) * m.fo, material, ref);
   } };
-  poner(G, C.piezas);
+  poner(G, A.piezasDe(m));
   if (C.abajo) {   // cama canguro: la de abajo va en su propio grupo, con patas que crecen al subir
     const abajo = new THREE.Group(); G.add(abajo);
     poner(abajo, C.abajo);
@@ -594,7 +663,7 @@ function ponerModo() {
 function editarApuntado() {
   const s = apuntar();
   if (!s) return A.toast('Apunta a algo con la cruz');
-  if (A.bloqueado() && (s.k === 'sala' || s.k === 'escalera')) return A.toast('🔒 Suelos y escaleras están bloqueados');
+  if (A.bloqueado() && s.k === 'escalera') return A.toast('🔒 Las escaleras están bloqueadas');
   ctx.punto = s.punto; elegir(s);
 }
 

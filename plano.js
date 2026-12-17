@@ -17,23 +17,71 @@ const TACTIL = matchMedia('(pointer: coarse)').matches;
  * ('m' = el color del mueble). */
 const P = (f, x0, y0, z0, x1, y1, z1, c = 'm') => [f, x0, y0, z0, x1, y1, z1, c];
 const patas = (h, g = 0.06, c = 'm') => [[0, 0], [1 - g, 0], [0, 1 - g], [1 - g, 1 - g]].map(([x, z]) => P('b', x, 0, z, x + g, h, z + g, c));
+/** Las camas: base, colchón, cabecero, almohadas y edredón ('t' = color de la ropa de cama) */
+function modelosCama(doble) {
+  const g = doble ? 0.04 : 0.06;
+  const hacer = estilo => {
+    const base = estilo === 'canape' ? [P('b', 0, 0, 0, 1, 0.6, 1)] : estilo === 'baja' ? [P('b', -0.02, 0, -0.02, 1.02, 0.25, 1.02)] : [P('b', 0, 0.15, 0, 1, 0.6, 1), ...patas(0.15, g)];
+    const y = estilo === 'baja' ? 0.25 : 0.6, top = y + 0.4;
+    const cab = { clasica: [P('b', 0, 0, 0, 1, 2, 0.04)], acolchado: [P('b', -0.02, 0.3, 0, 1.02, 2.4, 0.1)], canape: [P('b', 0, 0, 0, 1, 2, 0.04)], sin: [], baja: [P('b', -0.02, 0, 0, 1.02, 1.5, 0.03)] }[estilo];
+    const alm = doble ? [P('b', 0.08, top, 0.06, 0.46, top + 0.2, 0.22, '#ffffff'), P('b', 0.54, top, 0.06, 0.92, top + 0.2, 0.22, '#ffffff')] : [P('b', 0.15, top, 0.06, 0.85, top + 0.2, 0.22, '#ffffff')];
+    return [...base, P('b', 0.02, y, 0.03, 0.98, top, 0.99, '#f3f1ea'), ...cab, ...alm, P('b', 0.02, top, 0.4, 0.98, top + 0.06, 1, 't')];
+  };
+  return { clasica: { n: 'Con cabecero', piezas: hacer('clasica') }, acolchado: { n: 'Cabecero acolchado', piezas: hacer('acolchado') }, sin: { n: 'Sin cabecero', piezas: hacer('sin') },
+    canape: { n: 'Canapé', piezas: hacer('canape') }, baja: { n: 'Baja', piezas: hacer('baja') } };
+}
 const CATALOGO = {
-  mesa: { n: 'Mesa', e: '🍽️', an: 1.4, fo: 0.8, al: 0.75, c: '#a0703c', piezas: [...patas(0.95), P('b', 0, 0.95, 0, 1, 1, 1)] },
-  'mesa-redonda': { n: 'Mesa redonda', e: '⚪', an: 1, fo: 1, al: 0.75, c: '#a0703c', piezas: [P('c', 0, 0.95, 0, 1, 1, 1), P('c', 0.44, 0.04, 0.44, 0.56, 0.95, 0.56), P('c', 0.25, 0, 0.25, 0.75, 0.04, 0.75)] },
-  silla: { n: 'Silla', e: '🪑', an: 0.45, fo: 0.45, al: 0.9, c: '#8a5a2b', piezas: [...patas(0.5, 0.1), P('b', 0, 0.5, 0, 1, 0.56, 1), P('b', 0, 0.56, 0, 1, 1, 0.1)] },
-  sofa: { n: 'Sofá', e: '🛋️', an: 2, fo: 0.9, al: 0.85, c: '#5b7c99', piezas: [P('b', 0, 0.12, 0, 1, 0.5, 1), P('b', 0, 0.5, 0, 1, 1, 0.25), P('b', 0, 0.5, 0.25, 0.08, 0.72, 1), P('b', 0.92, 0.5, 0.25, 1, 0.72, 1), ...patas(0.12, 0.04, '#333')] },
+  mesa: { n: 'Mesa', e: '🍽️', an: 1.4, fo: 0.8, al: 0.75, c: '#a0703c', modelos: {
+    patas: { n: 'Cuatro patas', piezas: [...patas(0.95), P('b', 0, 0.95, 0, 1, 1, 1)] },
+    laterales: { n: 'Laterales', piezas: [P('b', 0.04, 0, 0.08, 0.08, 0.95, 0.92), P('b', 0.92, 0, 0.08, 0.96, 0.95, 0.92), P('b', 0.08, 0.5, 0.47, 0.92, 0.56, 0.53), P('b', 0, 0.95, 0, 1, 1, 1)] },
+    central: { n: 'Pie central', piezas: [P('b', 0.3, 0, 0.25, 0.7, 0.04, 0.75), P('b', 0.45, 0.04, 0.42, 0.55, 0.95, 0.58), P('b', 0, 0.95, 0, 1, 1, 1)] },
+    cristal: { n: 'Cristal', piezas: [...patas(0.96, 0.025, '#555'), P('b', 0, 0.96, 0, 1, 1, 1, 'vidrio')] } } },
+  'mesa-redonda': { n: 'Mesa redonda', e: '⚪', an: 1, fo: 1, al: 0.75, c: '#a0703c', modelos: {
+    central: { n: 'Pie central', piezas: [P('c', 0, 0.95, 0, 1, 1, 1), P('c', 0.44, 0.04, 0.44, 0.56, 0.95, 0.56), P('c', 0.25, 0, 0.25, 0.75, 0.04, 0.75)] },
+    patas: { n: 'Cuatro patas', piezas: [...[[0.2, 0.2], [0.74, 0.2], [0.2, 0.74], [0.74, 0.74]].map(([x, z]) => P('b', x, 0, z, x + 0.06, 0.95, z + 0.06)), P('c', 0, 0.95, 0, 1, 1, 1)] },
+    cristal: { n: 'Cristal', piezas: [P('c', 0, 0.96, 0, 1, 1, 1, 'vidrio'), P('c', 0.46, 0.04, 0.46, 0.54, 0.96, 0.54, '#555'), P('c', 0.3, 0, 0.3, 0.7, 0.04, 0.7, '#555')] } } },
+  'mesa-centro': { n: 'Mesa de centro', e: '☕', an: 1.1, fo: 0.6, al: 0.45, c: '#a0703c', modelos: {
+    patas: { n: 'Cuatro patas', piezas: [...patas(0.9, 0.06), P('b', 0, 0.9, 0, 1, 1, 1)] },
+    balda: { n: 'Con balda', piezas: [...patas(0.9, 0.06), P('b', 0, 0.9, 0, 1, 1, 1), P('b', 0.03, 0.22, 0.03, 0.97, 0.3, 0.97)] },
+    redonda: { n: 'Redonda', piezas: [P('c', 0.35, 0, 0.3, 0.65, 0.9, 0.7), P('c', 0, 0.9, 0, 1, 1, 1)] },
+    cristal: { n: 'Cristal', piezas: [...patas(0.92, 0.03, '#555'), P('b', 0, 0.92, 0, 1, 1, 1, 'vidrio')] } } },
+  silla: { n: 'Silla', e: '🪑', an: 0.45, fo: 0.45, al: 0.9, c: '#8a5a2b', c2: '#c9b79c', n2: 'Tapizado', modelos: {
+    clasica: { n: 'Clásica', piezas: [...patas(0.5, 0.1), P('b', 0, 0.5, 0, 1, 0.56, 1), P('b', 0, 0.56, 0, 1, 1, 0.1)] },
+    tapizada: { n: 'Tapizada', piezas: [...patas(0.45, 0.08), P('b', 0, 0.45, 0, 1, 0.56, 1, 't'), P('b', 0, 0.56, 0, 1, 1, 0.14, 't')] },
+    taburete: { n: 'Taburete', piezas: [...patas(0.9, 0.08), P('c', 0, 0.9, 0, 1, 1, 1, 't')] } } },
+  sofa: { n: 'Sofá', e: '🛋️', an: 2, fo: 0.9, al: 0.85, c: '#5b7c99', c2: '#e9dfcf', n2: 'Cojines', modelos: {
+    clasico: { n: 'Con brazos', piezas: [P('b', 0, 0.12, 0, 1, 0.5, 1), P('b', 0, 0.5, 0, 1, 1, 0.25), P('b', 0, 0.5, 0.25, 0.08, 0.72, 1), P('b', 0.92, 0.5, 0.25, 1, 0.72, 1), ...patas(0.12, 0.04, '#333')] },
+    sinbrazos: { n: 'Sin brazos', piezas: [P('b', 0, 0.12, 0, 1, 0.5, 1), P('b', 0, 0.5, 0, 1, 1, 0.25), ...patas(0.12, 0.04, '#333')] },
+    cojines: { n: 'Con cojines', piezas: [P('b', 0, 0.12, 0, 1, 0.5, 1), P('b', 0, 0.5, 0, 1, 1, 0.25), P('b', 0, 0.5, 0.25, 0.08, 0.72, 1), P('b', 0.92, 0.5, 0.25, 1, 0.72, 1), ...patas(0.12, 0.04, '#333'),
+      P('b', 0.1, 0.5, 0.25, 0.49, 0.95, 0.42, 't'), P('b', 0.51, 0.5, 0.25, 0.9, 0.95, 0.42, 't')] },
+    bajo: { n: 'Bajo', piezas: [P('b', -0.01, 0, -0.01, 1.01, 0.35, 1.01), P('b', 0, 0.35, 0, 1, 0.8, 0.22), P('b', 0, 0.35, 0.22, 1, 0.5, 1, 't')] } } },
   sillon: { n: 'Sillón', e: '💺', an: 0.85, fo: 0.85, al: 0.9, c: '#9b5d4a', piezas: [P('b', 0, 0.12, 0, 1, 0.5, 1), P('b', 0, 0.5, 0, 1, 1, 0.25), P('b', 0, 0.5, 0.25, 0.15, 0.72, 1), P('b', 0.85, 0.5, 0.25, 1, 0.72, 1), ...patas(0.12, 0.08, '#333')] },
-  cama: { n: 'Cama doble', e: '🛏️', an: 1.5, fo: 2, al: 0.5, c: '#7a5c42', piezas: [P('b', 0, 0.15, 0, 1, 0.6, 1), P('b', 0.02, 0.6, 0.03, 0.98, 1, 0.99, '#f3f1ea'), P('b', 0, 0, 0, 1, 2, 0.04), P('b', 0.08, 1, 0.06, 0.46, 1.2, 0.22, '#ffffff'), P('b', 0.54, 1, 0.06, 0.92, 1.2, 0.22, '#ffffff'), P('b', 0.02, 1, 0.4, 0.98, 1.06, 1, '#8fb3d9'), ...patas(0.15, 0.04)] },
-  'cama-individual': { n: 'Cama individual', e: '🛌', an: 0.9, fo: 1.9, al: 0.5, c: '#7a5c42', piezas: [P('b', 0, 0.15, 0, 1, 0.6, 1), P('b', 0.02, 0.6, 0.03, 0.98, 1, 0.99, '#f3f1ea'), P('b', 0, 0, 0, 1, 1.8, 0.04), P('b', 0.15, 1, 0.06, 0.85, 1.2, 0.22, '#ffffff'), P('b', 0.02, 1, 0.4, 0.98, 1.06, 1, '#d98f6b'), ...patas(0.15, 0.06)] },
+  cama: { n: 'Cama doble', e: '🛏️', an: 1.5, fo: 2, al: 0.5, c: '#7a5c42', c2: '#8fb3d9', n2: 'Ropa de cama', modelos: modelosCama(true) },
+  'cama-individual': { n: 'Cama individual', e: '🛌', an: 0.9, fo: 1.9, al: 0.5, c: '#7a5c42', c2: '#d98f6b', n2: 'Ropa de cama', modelos: modelosCama(false) },
   'cama-canguro': { n: 'Cama canguro', e: '🛏️', an: 0.9, fo: 1.9, al: 0.62, c: '#ece6dc',
     piezas: [...patas(0.68, 0.05), P('b', 0, 0.6, 0, 1, 0.72, 1), P('b', 0.02, 0.72, 0.01, 0.98, 1, 0.99, '#f3f1ea'),
       P('b', 0.15, 1, 0.04, 0.85, 1.14, 0.2, '#ffffff')],
     // la de abajo: igual de grande que la de arriba (cerrada queda justo debajo)
     abajo: [P('b', 0, 0.07, 0, 1, 0.3, 1), P('b', 0.02, 0.3, 0.01, 0.98, 0.55, 0.99, '#f3f1ea'), P('b', 0.15, 0.55, 0.04, 0.85, 0.68, 0.2, '#ffffff')] },
-  armario: { n: 'Armario', e: '🚪', an: 1.2, fo: 0.6, al: 2.1, c: '#d8c3a5', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.497, 0.03, 0.99, 0.503, 0.97, 1.01, '#5c4a36'), P('b', 0.45, 0.45, 1, 0.47, 0.6, 1.03, '#555'), P('b', 0.53, 0.45, 1, 0.55, 0.6, 1.03, '#555')] },
+  armario: { n: 'Armario', e: '🚪', an: 1.2, fo: 0.6, al: 2.1, c: '#d8c3a5', modelos: {
+    dos: { n: 'Dos puertas', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.497, 0.03, 0.99, 0.503, 0.97, 1.01, '#5c4a36'), P('b', 0.45, 0.45, 1, 0.47, 0.6, 1.03, '#555'), P('b', 0.53, 0.45, 1, 0.55, 0.6, 1.03, '#555')] },
+    tres: { n: 'Tres puertas', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.33, 0.03, 0.99, 0.336, 0.97, 1.01, '#5c4a36'), P('b', 0.664, 0.03, 0.99, 0.67, 0.97, 1.01, '#5c4a36'),
+      P('b', 0.29, 0.45, 1, 0.31, 0.6, 1.03, '#555'), P('b', 0.36, 0.45, 1, 0.38, 0.6, 1.03, '#555'), P('b', 0.93, 0.45, 1, 0.95, 0.6, 1.03, '#555')] },
+    corredero: { n: 'Corredero', piezas: [P('b', 0, 0, 0, 1, 1, 0.94), P('b', 0, 0.01, 0.94, 0.52, 0.99, 0.97), P('b', 0.48, 0.01, 0.97, 1, 0.99, 1),
+      P('b', 0.46, 0.35, 0.97, 0.475, 0.65, 0.99, '#555'), P('b', 0.505, 0.35, 1, 0.52, 0.65, 1.02, '#555')] },
+    espejo: { n: 'Con espejo', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.497, 0.03, 0.99, 0.503, 0.97, 1.01, '#5c4a36'), P('b', 0.06, 0.08, 1, 0.42, 0.92, 1.012, '#d7e8f0'),
+      P('b', 0.45, 0.45, 1, 0.47, 0.6, 1.03, '#555'), P('b', 0.53, 0.45, 1, 0.55, 0.6, 1.03, '#555')] } } },
   estanteria: { n: 'Estantería', e: '📚', an: 0.9, fo: 0.35, al: 1.9, c: '#c9a77c', piezas: [P('b', 0, 0, 0, 0.04, 1, 1), P('b', 0.96, 0, 0, 1, 1, 1), P('b', 0, 0, 0, 1, 1, 0.06), ...[0, 0.25, 0.5, 0.75, 0.98].map(y => P('b', 0, y, 0, 1, y + 0.02, 1)), P('b', 0.08, 0.27, 0.1, 0.4, 0.4, 0.9, '#b23b3b'), P('b', 0.5, 0.52, 0.1, 0.9, 0.63, 0.9, '#2f6db5'), P('b', 0.1, 0.77, 0.1, 0.55, 0.88, 0.9, '#3d8b4f')] },
-  mesilla: { n: 'Mesilla', e: '🗄️', an: 0.45, fo: 0.4, al: 0.5, c: '#a0703c', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.05, 0.55, 1, 0.95, 0.57, 1.02, '#3d2b1a'), P('b', 0.4, 0.72, 1, 0.6, 0.78, 1.04, '#555')] },
-  escritorio: { n: 'Escritorio', e: '🖥️', an: 1.2, fo: 0.6, al: 0.75, c: '#e3dccf', piezas: [P('b', 0, 0.96, 0, 1, 1, 1), P('b', 0, 0, 0, 0.04, 0.96, 1), P('b', 0.96, 0, 0, 1, 0.96, 1)] },
+  mesilla: { n: 'Mesilla', e: '🗄️', an: 0.45, fo: 0.4, al: 0.5, c: '#a0703c', modelos: {
+    cajon: { n: 'Un cajón', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.05, 0.55, 1, 0.95, 0.57, 1.02, '#3d2b1a'), P('b', 0.4, 0.72, 1, 0.6, 0.78, 1.04, '#555')] },
+    dos: { n: 'Dos cajones', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.05, 0.49, 1, 0.95, 0.51, 1.02, '#3d2b1a'), P('b', 0.4, 0.72, 1, 0.6, 0.78, 1.04, '#555'), P('b', 0.4, 0.22, 1, 0.6, 0.28, 1.04, '#555')] },
+    abierta: { n: 'Abierta', piezas: [P('b', 0, 0, 0, 1, 0.06, 1), P('b', 0, 0.94, 0, 1, 1, 1), P('b', 0, 0, 0, 0.06, 1, 1), P('b', 0.94, 0, 0, 1, 1, 1), P('b', 0, 0, 0, 1, 1, 0.06), P('b', 0, 0.47, 0, 1, 0.53, 1)] },
+    patas: { n: 'Con patas', piezas: [...patas(0.35, 0.08), P('b', 0, 0.35, 0, 1, 1, 1), P('b', 0.05, 0.66, 1, 0.95, 0.68, 1.02, '#3d2b1a'), P('b', 0.4, 0.8, 1, 0.6, 0.86, 1.04, '#555')] } } },
+  escritorio: { n: 'Escritorio', e: '🖥️', an: 1.2, fo: 0.6, al: 0.75, c: '#e3dccf', modelos: {
+    laterales: { n: 'Laterales', piezas: [P('b', 0, 0.96, 0, 1, 1, 1), P('b', 0, 0, 0, 0.04, 0.96, 1), P('b', 0.96, 0, 0, 1, 0.96, 1)] },
+    patas: { n: 'Patas de metal', piezas: [...patas(0.96, 0.03, '#444'), P('b', 0, 0.96, 0, 1, 1, 1)] },
+    cajonera: { n: 'Con cajonera', piezas: [P('b', 0, 0.96, 0, 1, 1, 1), P('b', 0.96, 0, 0, 1, 0.96, 1), P('b', 0, 0, 0, 0.32, 0.96, 1),
+      P('b', 0.02, 0.32, 1, 0.3, 0.335, 1.01, '#555'), P('b', 0.02, 0.64, 1, 0.3, 0.655, 1.01, '#555')] } } },
   tele: { n: 'Mueble con tele', e: '📺', an: 1.6, fo: 0.45, al: 1.25, c: '#4a3b30', piezas: [P('b', 0, 0, 0, 1, 0.38, 1), P('b', 0.12, 0.45, 0.35, 0.88, 1, 0.42, '#111'), P('b', 0.45, 0.38, 0.3, 0.55, 0.45, 0.6, '#222')] },
   nevera: { n: 'Nevera', e: '🧊', an: 0.6, fo: 0.65, al: 1.85, c: '#e8e8e8', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0, 0.64, 0.99, 1, 0.65, 1.01, '#999'), P('b', 0.85, 0.7, 1, 0.9, 0.85, 1.05, '#888'), P('b', 0.85, 0.45, 1, 0.9, 0.6, 1.05, '#888')] },
   encimera: { n: 'Encimera', e: '🧱', an: 1.2, fo: 0.6, al: 0.9, c: '#f1eee8', piezas: [P('b', 0, 0, 0, 1, 0.95, 1), P('b', 0, 0.95, 0, 1, 1, 1.03, '#555'), P('b', 0.497, 0.05, 1, 0.503, 0.9, 1.01, '#999')] },
@@ -49,6 +97,15 @@ const CATALOGO = {
   lampara: { n: 'Lámpara de pie', e: '💡', an: 0.4, fo: 0.4, al: 1.6, c: '#f5e6b8', piezas: [P('c', 0.2, 0, 0.2, 0.8, 0.03, 0.8, '#333'), P('c', 0.47, 0.03, 0.47, 0.53, 0.8, 0.53, '#333'), P('c', 0, 0.8, 0, 1, 1, 1)] },
   bloque: { n: 'Bloque', e: '📦', an: 1, fo: 1, al: 1, c: '#b9a98f', piezas: [P('b', 0, 0, 0, 1, 1, 1)] },
 };
+// Los que tienen varios modelos: sin elegir, el primero
+for (const C of Object.values(CATALOGO)) if (C.modelos && !C.piezas) C.piezas = Object.values(C.modelos)[0].piezas;
+const modeloDe = m => { const C = CATALOGO[m.tipo]; return C?.modelos?.[m.modelo] ? m.modelo : C?.modelos ? Object.keys(C.modelos)[0] : null; };
+const piezasDe = m => { const C = CATALOGO[m.tipo] || CATALOGO.bloque; return C.modelos?.[modeloDe(m)]?.piezas || C.piezas; };
+/* Suelos (la textura; el color de la habitación la tiñe) */
+const SUELOS = { parquet: 'Parquet', espiga: 'Espiga', baldosa: 'Baldosa', marmol: 'Mármol', terrazo: 'Terrazo', hidraulico: 'Hidráulico',
+  ajedrez: 'Ajedrez', moqueta: 'Moqueta', cemento: 'Cemento', losa: 'Losa', cesped: 'Césped' };
+const sueloDe = s => SUELOS[s.suelo] ? s.suelo : (/garaje/i.test(s.nombre) ? 'cemento' : /ba[ñn]o|aseo|cocina(?! y sal)|terraza|lavader/i.test(s.nombre) ? 'baldosa' : 'parquet');
+const PARED_POR_DEFECTO = '#f3f0ea';
 const HUECOS = {
   puerta: { n: 'Puerta', e: '🚪', an: 0.78, al: 2.05, base: 0, marco: 0.08 },
   ventana: { n: 'Ventana', e: '🪟', an: 1.2, al: 1.2, base: 0.9 },
@@ -564,10 +621,10 @@ cv.addEventListener('pointerdown', e => {
     // Con la casa bloqueada no se tocan suelos ni escaleras, y las paredes solo se eligen (para ponerles puertas
     // o ventanas): arrastrarlas mueve la vista. Muebles, puertas y ventanas, como siempre.
     let t = tocar(x, y);
-    if (t && bloqueado && esEstructura(t.k) && t.k !== 'pared') t = null;
+    if (t && bloqueado && t.k === 'escalera') t = null;
     if (t) {
       if (!esSel(t.k, t.id)) { sel = { k: t.k, id: t.id }; pintarPanel(); }
-      gesto = bloqueado && t.k === 'pared' ? { tipo: 'pan', ...inicio } : { tipo: 'arrastre', t, ...inicio, movido: false };
+      gesto = bloqueado && (t.k === 'pared' || t.k === 'sala') ? { tipo: 'pan', ...inicio } : { tipo: 'arrastre', t, ...inicio, movido: false };
     } else {
       if (sel) { sel = null; pintarPanel(); }
       gesto = { tipo: 'pan', ...inicio };
@@ -723,13 +780,15 @@ function panelHTML(ctx, extra = '') {
   if (!o) return '';
   let t = '', cuerpo = '', botones = '';
   const giros = '<button type="button" class="btn" data-giro="-15">↺ 15°</button><button type="button" class="btn" data-giro="90">⟳ 90°</button><button type="button" class="btn" data-giro="15">↻ 15°</button>';
-  if (bloqueado && esEstructura(s.k) && s.k !== 'pared') return '';
-  const fija = bloqueado && s.k === 'pared';   // casa bloqueada: de la pared solo se pueden añadir huecos
+  if (bloqueado && s.k === 'escalera') return '';
+  const fija = bloqueado && (s.k === 'pared' || s.k === 'sala');   // casa bloqueada: de la pared solo se pueden añadir huecos
   if (s.k === 'pared') {
     t = fija ? '🧱 Pared · 🔒' : '🧱 Pared';
     cuerpo = fija ? '' : campoNum('largo', 'Largo', largo(o)) + campoNum('g', 'Grosor', o.g * 100, 'cm')
       + campoNum('alto', 'Alto', o.alto ?? casa.plantas[plantaIdx(o.p)]?.alto ?? 2.6);
-    botones = '<button type="button" class="btn" data-a="puerta">+ 🚪 Puerta</button><button type="button" class="btn" data-a="ventana">+ 🪟 Ventana</button>';
+    cuerpo += `<label class="campo"><span>Color${o.color ? '' : ' (el de cada habitación)'}</span><input data-c="color" type="color" value="${o.color || casa.colorInterior || PARED_POR_DEFECTO}"></label>`;
+    botones = '<button type="button" class="btn" data-a="puerta">+ 🚪 Puerta</button><button type="button" class="btn" data-a="ventana">+ 🪟 Ventana</button>'
+      + (o.color ? '<button type="button" class="btn" data-a="sin-color">↺ Color de cada habitación</button>' : '');
   } else if (s.k === 'hueco') {
     t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}${o.tipo === 'puerta' ? ` · hoja ${num((o.an - 2 * marcoDe(o)) * 100)} cm` : ''}`;
     cuerpo = `<div class="segmentos">${Object.entries(HUECOS).map(([k, d]) => `<button type="button" class="${o.tipo === k ? 'on' : ''}" data-tipo="${k}">${d.e} ${d.c || d.n.split(' ')[0]}</button>`).join('')}</div>`
@@ -742,13 +801,19 @@ function panelHTML(ctx, extra = '') {
   } else if (s.k === 'sala') {
     t = `⬛ ${esc(o.nombre)} · ${num(area(o.pts))} m²`;
     cuerpo = `<label class="campo ancho"><span>Nombre</span><input data-c="nombre" value="${esc(o.nombre)}" maxlength="40" autocomplete="off"></label>
-      <label class="campo"><span>Suelo</span><input data-c="color" type="color" value="${o.color}"></label>`;
-    botones = '<button type="button" class="btn" data-a="conparedes">🗑 Con sus paredes</button>';
+      <label class="campo"><span>Color del suelo</span><input data-c="color" type="color" value="${o.color}"></label>`
+      + (o.piscina ? '' : `<label class="campo"><span>${o.exterior ? 'Muros (este lado)' : 'Paredes'}</span><input data-c="colorParedes" type="color" value="${o.colorParedes || (o.exterior ? casa.fachada : casa.colorInterior) || PARED_POR_DEFECTO}"></label>`
+        + (o.exterior ? '' : `<label class="campo"><span>Techo</span><input data-c="techo" type="color" value="${o.techo || '#ffffff'}"></label>`)
+        + `<div class="campo ancho"><span>Suelo</span><div class="segmentos tres">${Object.entries(SUELOS).map(([k, n]) => `<button type="button" class="${sueloDe(o) === k ? 'on' : ''}" data-suelo="${k}">${n}</button>`).join('')}</div></div>`);
+    botones = (o.colorParedes || o.techo ? '<button type="button" class="btn" data-a="colores-def">↺ Paredes y techo por defecto</button>' : '')
+      + (fija ? '' : '<button type="button" class="btn" data-a="conparedes">🗑 Con sus paredes</button>');
   } else if (s.k === 'mueble') {
     const C = CATALOGO[o.tipo] || CATALOGO.bloque;
     t = `${C.e} ${C.n}`;
     cuerpo = campoNum('an', 'Ancho', o.an) + campoNum('fo', 'Fondo', o.fo) + campoNum('al', 'Alto', o.al)
-      + `<label class="campo"><span>Color</span><input data-c="color" type="color" value="${o.color}"></label>`;
+      + `<label class="campo"><span>Color</span><input data-c="color" type="color" value="${o.color}"></label>`
+      + (C.c2 ? `<label class="campo"><span>${C.n2}</span><input data-c="color2" type="color" value="${o.color2 || C.c2}"></label>` : '')
+      + (C.modelos ? `<div class="campo ancho"><span>Modelo</span><div class="segmentos${Object.keys(C.modelos).length > 4 ? ' tres' : ''}">${Object.entries(C.modelos).map(([k, d]) => `<button type="button" class="${modeloDe(o) === k ? 'on' : ''}" data-modelo="${k}">${d.n}</button>`).join('')}</div></div>` : '');
     botones = (o.tipo === 'cama-canguro' ? `<button type="button" class="btn" data-a="canguro">${o.abierta ? '↩ Cerrar la cama de abajo' : '↔ Abrir la cama de abajo'}</button>`
       + (o.abierta ? '<button type="button" class="btn" data-a="canguro-girar">⟳ Girar la de abajo</button>' + (o.abajo ? '<button type="button" class="btn" data-a="canguro-lado">↤ Ponerla al lado</button>' : '') : '') : '')
       + giros + '<button type="button" class="btn" data-a="duplicar">⧉ Duplicar</button>';
@@ -770,7 +835,7 @@ function enlazarPanel(cont, ctx) {
     const c = inp.dataset.c;
     const aplicar = () => cambio(x => {
       if (c === 'nombre') { x.nombre = inp.value.trim() || x.nombre; return; }
-      if (c === 'color') { x.color = inp.value; return; }
+      if (inp.type === 'color') { x[c] = inp.value; return; }
       const v = leerNum(inp.value);
       if (v == null || v <= 0) return;
       if (ctx.sel.k === 'pared') {
@@ -800,6 +865,8 @@ function enlazarPanel(cont, ctx) {
     const x = o();
     if (b.dataset.giro) return cambio(y => { y.rot = ((y.rot + Number(b.dataset.giro)) % 360 + 360) % 360; });
     if (b.dataset.forma) return cambio(y => { y.forma = b.dataset.forma; if (y.forma === 'u') y.giro ||= -1; });
+    if (b.dataset.modelo) return cambio(y => { y.modelo = b.dataset.modelo; });
+    if (b.dataset.suelo) return cambio(y => { y.suelo = b.dataset.suelo; });
     if (b.dataset.estilo) return cambio(y => { y.estilo = b.dataset.estilo; });
     if (b.dataset.poyete) return cambio(y => { y.poyete = b.dataset.poyete; });
     if (b.dataset.tipo) return cambio(y => {
@@ -816,6 +883,8 @@ function enlazarPanel(cont, ctx) {
       borrar('sala', x.id); ctx.sel = null; guardar(); return ctx.alCambiar('borrado');
     }
     if (a === 'giro-u') return cambio(y => { y.giro = -(y.giro || -1); });
+    if (a === 'sin-color') return cambio(y => { delete y.color; });
+    if (a === 'colores-def') return cambio(y => { delete y.colorParedes; delete y.techo; });
     if (a === 'poyete-lado') return cambio(y => { y.poyInv = !y.poyInv; });
     if (a === 'sentido') return cambio(y => { if (!y.inv) y.inv = true; else { y.inv = false; y.lado = -y.lado; } });
     if (a === 'canguro') return cambio(y => { y.abierta = !y.abierta; });
@@ -1000,6 +1069,12 @@ $('#menu').onclick = () => {
       <button type="button" class="btn" data-m="ejemplo">🏠 Casa de ejemplo</button>
       <button type="button" class="btn peligro" data-m="vacio">🗑 Empezar de cero</button>
     </div>
+    <h3 class="sec">Colores de la casa</h3>
+    <div class="campos">
+      <label class="campo"><span>Paredes de dentro</span><input id="m-interior" type="color" value="${casa.colorInterior || PARED_POR_DEFECTO}"></label>
+      <label class="campo"><span>Fachada</span><input id="m-fachada" type="color" value="${casa.fachada || PARED_POR_DEFECTO}"></label>
+    </div>
+    <p class="nota-menu">Cada habitación puede tener sus colores: tócala en el plano.</p>
     ${window.bloqueSync ? bloqueSync() : ''}`, e => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
@@ -1029,6 +1104,8 @@ $('#menu').onclick = () => {
     sel = null; guardar(); cerrarHoja(); pintarTodo();
   });
   window.enlazarSync?.();
+  $('#m-interior').onchange = e => { antes(); casa.colorInterior = e.target.value; guardar(); };
+  $('#m-fachada').onchange = e => { antes(); casa.fachada = e.target.value; guardar(); };
   $('#m-nombre').onchange = e => { antes(); pl.nombre = e.target.value.trim() || pl.nombre; guardar(); pintarPlantas(); };
   $('#m-alto').onchange = e => { const v = leerNum(e.target.value); if (v && v >= 1.8 && v <= 8) { antes(); pl.alto = v; guardar(); } else toast('Entre 1,8 y 8 m'); };
   $('#m-importar').onchange = async e => {
@@ -1079,7 +1156,7 @@ function alSalir3D({ x, y, planta }) {
   window.programarSync?.(500);
 }
 window.ARQ = {
-  get casa() { return casa; }, abajoDe, estiloDe, poyeteDe, ladoDentro, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, abajoDe, piezasDe, sueloDe, estiloDe, poyeteDe, ladoDentro, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
