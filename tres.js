@@ -24,7 +24,9 @@ const canguros3d = new Map();     // id → { e, abajo (grupo), patas: [mallas],
 /** La cama de abajo: primero sale de lado (f 0 → 0,6) y luego sube hasta la altura de la de arriba (0,6 → 1) */
 function aplicarCanguro(d) {
   const { m } = d, sale = Math.min(1, d.e.f / 0.6), sube = Math.max(0, (d.e.f - 0.6) / 0.4), alto = (0.72 - 0.3) * m.al * sube;
-  d.abajo.position.set(sale * (m.an + 0.03), alto, 0);
+  const a = A.abajoDe(m);
+  d.abajo.position.set(sale * a.u, alto, sale * a.v);
+  d.abajo.rotation.y = -(a.r || 0) * Math.PI / 180 * sale;
   for (const p of d.patas) { const h = alto + 0.07 * m.al; p.scale.y = Math.max(0.001, h); p.position.y = (-alto + 0.07 * m.al) / 2; }
 }
 function puerta3d(h, datos) {
@@ -609,7 +611,9 @@ function elegir(s) {
 function pintarPanel3d() {
   const p = ui.panel;
   const puede = ['mueble', 'hueco', 'escalera'].includes(ctx.sel?.k);
+  const mueble = ctx.sel?.k === 'mueble' && A.casa.muebles.find(x => x.id === ctx.sel.id);
   const extra = `<div class="panel-btns">${puede ? '<button type="button" class="btn primario" data-llevar>✋ Mover con la vista</button>' : ''}
+    ${mueble?.tipo === 'cama-canguro' && mueble.abierta ? '<button type="button" class="btn" data-llevar-abajo>✋ Mover la cama de abajo</button>' : ''}
     ${ctx.sel?.k === 'pared' ? '<button type="button" class="btn" data-poner="ventana">+ 🪟 Aquí</button><button type="button" class="btn" data-poner="puerta">+ 🚪 Aquí</button>' : ''}</div>`;
   const html = A.panelHTML(ctx, extra);
   if (!html) return cerrarPanel();
@@ -617,6 +621,8 @@ function pintarPanel3d() {
   A.enlazarPanel(p, ctx);
   const ll = $('[data-llevar]', p);
   if (ll) ll.onclick = () => empezarLlevar(ctx.sel);
+  const lla = $('[data-llevar-abajo]', p);
+  if (lla) lla.onclick = () => { const d = canguros3d.get(ctx.sel.id); if (d) { d.e.f = d.e.obj = 1; } empezarLlevar({ k: 'canguro', id: ctx.sel.id }); };
   for (const b of p.querySelectorAll('[data-poner]')) b.onclick = () => {
     const w = A.casa.paredes.find(x => x.id === ctx.sel.id), pt = ctx.punto || cam.position;
     A.antes();
@@ -634,7 +640,7 @@ function cerrarPanel() {
 
 /* Llevar algo con la vista: va a donde miras */
 function empezarLlevar(s, nuevo = false) {
-  const o = A.casa[{ mueble: 'muebles', hueco: 'huecos', escalera: 'escaleras' }[s.k]].find(x => x.id === s.id);
+  const o = A.casa[{ mueble: 'muebles', hueco: 'huecos', escalera: 'escaleras', canguro: 'muebles' }[s.k]].find(x => x.id === s.id);
   if (!o) return;
   if (!nuevo) A.antes();
   llevando = { k: s.k, o };
@@ -676,19 +682,33 @@ function llevar() {
       x = jug.x + dx / d * s; y = jug.z + dy / d * s;
     }
   }
+  if (k === 'canguro') {   // la cama de abajo: su sitio respecto a la de arriba
+    const [u, v] = A.aLocal(o, x, y);
+    o.abajo = { u: A.redondear(u, 0.05), v: A.redondear(v, 0.05), r: A.abajoDe(o).r || 0 };
+    const d = canguros3d.get(o.id);
+    if (d) aplicarCanguro(d);
+    return;
+  }
   o.x =A.redondear(x, 0.05); o.y = A.redondear(y, 0.05); o.p = plantas()[i].id;
   const g = grupos.get(k + ':' + o.id);
   if (g) g.position.set(o.x, b, o.y);
 }
 function girarLlevado(g) {
   if (!llevando || llevando.k === 'hueco') return;
+  if (llevando.k === 'canguro') {
+    const a = A.abajoDe(llevando.o);
+    llevando.o.abajo = { ...a, r: (((a.r || 0) + g) % 360 + 360) % 360 };
+    const d = canguros3d.get(llevando.o.id);
+    if (d) aplicarCanguro(d);
+    return;
+  }
   llevando.o.rot = ((llevando.o.rot + g) % 360 + 360) % 360;
   const gr = grupos.get(llevando.k + ':' + llevando.o.id);
   if (gr) gr.rotation.y = -llevando.o.rot * Math.PI / 180;
 }
 function soltarLlevado() {
   if (!llevando) return;
-  const s = { k: llevando.k, id: llevando.o.id };
+  const s = { k: llevando.k === 'canguro' ? 'mueble' : llevando.k, id: llevando.o.id };
   llevando = null; ui.llevar.hidden = true;
   A.guardar(); construirTodo();
   elegir(s);

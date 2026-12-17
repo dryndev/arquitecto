@@ -380,7 +380,8 @@ function dibujarHueco(h, w) {
   for (const [px, py] of [a, b]) linea(px - uy * w.g / 2, py + ux * w.g / 2, px + uy * w.g / 2, py - ux * w.g / 2);
 }
 /** Dónde queda la cama de abajo de una cama canguro abierta: al lado (hacia su derecha) */
-const xyCanguro = m => { const [x, y] = deLocal(m, m.an + 0.03, 0); return { x, y }; };
+const abajoDe = m => m.abajo || { u: m.an + 0.03, v: 0, r: 0 };
+const xyCanguro = m => { const a = abajoDe(m), [x, y] = deLocal(m, a.u, a.v); return { x, y, rot: ((m.rot + (a.r || 0)) % 360 + 360) % 360 }; };
 function dibujarMueble(m) {
   const C = CATALOGO[m.tipo] || CATALOGO.bloque, marcado = esSel('mueble', m.id);
   poligono(esquinas(m)); cx.fillStyle = m.color + (m.tipo === 'alfombra' ? '88' : 'dd'); cx.fill();
@@ -482,6 +483,7 @@ function tocar(x, y) {
     if (Math.abs(dx * ux + dy * uy) < h.an / 2 && Math.abs(-dx * uy + dy * ux) < w.g / 2 + tol) return { k: 'hueco', id: h.id };
   }
   const ms = casa.muebles.filter(m => m.p === plantaId).reverse();
+  for (const m of ms) if (m.tipo === 'cama-canguro' && m.abierta && enRect({ ...m, ...xyCanguro(m) }, x, y)) return { k: 'mueble', id: m.id, h: 'abajo' };
   for (const m of ms) if (m.tipo !== 'alfombra' && enRect(m, x, y)) return { k: 'mueble', id: m.id };
   for (const w of paredesPlanta()) if (proyectar(x, y, w.x1, w.y1, w.x2, w.y2).d < w.g / 2 + tol) return { k: 'pared', id: w.id };
   for (const e of casa.escaleras.filter(e => e.p === plantaId)) if (enRect(e, x, y)) return { k: 'escalera', id: e.id };
@@ -647,6 +649,8 @@ function prepararArrastre(g) {
     for (const p of o.pts) refs.push(...puntosEn(p[0], p[1]));
     for (const m of [...casa.muebles, ...casa.escaleras]) if (m.p === o.p && dentro(m.x, m.y, o.pts)) refs.push({ o: m, kx: 'x', ky: 'y' });
     g.refs = refs;
+  } else if (t.h === 'abajo') {
+    const c = xyCanguro(o); g.refs = []; g.dx = c.x - g.x; g.dy = c.y - g.y;
   } else if (t.h === 'tam' || t.h === 'rot') {
     g.refs = [];
   } else if (t.k === 'mueble' || t.k === 'escalera') g.refs = [{ o, kx: 'x', ky: 'y' }];
@@ -671,6 +675,9 @@ function arrastrar(g, x, y) {
     const w = paredDe(o), L = largo(w);
     o.t = redondear(Math.max(o.an / 2, Math.min(L - o.an / 2, proyectar(x, y, w.x1, w.y1, w.x2, w.y2).tc * L)), 0.05);
     g.etiqueta = { t: `${metros(o.t - o.an / 2)} · ${metros(L - o.t - o.an / 2)}`, x, y: y - 24 / vista.s };
+  } else if (t.h === 'abajo') {
+    const [u, v] = aLocal(o, x + g.dx, y + g.dy), r = abajoDe(o).r || 0;
+    o.abajo = { u: redondear(u, 0.05), v: redondear(v, 0.05), r };
   } else if (t.h === 'tam') {
     const [u, v] = aLocal(o, x, y);
     o.an = Math.max(0.1, redondear(Math.abs(u) * 2, 0.05)); o.fo = Math.max(0.1, redondear(Math.abs(v) * 2, 0.05));
@@ -716,7 +723,8 @@ function panelHTML(ctx, extra = '') {
     t = `${C.e} ${C.n}`;
     cuerpo = campoNum('an', 'Ancho', o.an) + campoNum('fo', 'Fondo', o.fo) + campoNum('al', 'Alto', o.al)
       + `<label class="campo"><span>Color</span><input data-c="color" type="color" value="${o.color}"></label>`;
-    botones = (o.tipo === 'cama-canguro' ? `<button type="button" class="btn" data-a="canguro">${o.abierta ? '↩ Cerrar la cama de abajo' : '↔ Abrir la cama de abajo'}</button>` : '')
+    botones = (o.tipo === 'cama-canguro' ? `<button type="button" class="btn" data-a="canguro">${o.abierta ? '↩ Cerrar la cama de abajo' : '↔ Abrir la cama de abajo'}</button>`
+      + (o.abierta ? '<button type="button" class="btn" data-a="canguro-girar">⟳ Girar la de abajo</button>' + (o.abajo ? '<button type="button" class="btn" data-a="canguro-lado">↤ Ponerla al lado</button>' : '') : '') : '')
       + giros + '<button type="button" class="btn" data-a="duplicar">⧉ Duplicar</button>';
   } else if (s.k === 'escalera') {
     const i = plantaIdx(o.p), arriba = casa.plantas[i + 1];
@@ -781,6 +789,8 @@ function enlazarPanel(cont, ctx) {
     if (a === 'giro-u') return cambio(y => { y.giro = -(y.giro || -1); });
     if (a === 'sentido') return cambio(y => { if (!y.inv) y.inv = true; else { y.inv = false; y.lado = -y.lado; } });
     if (a === 'canguro') return cambio(y => { y.abierta = !y.abierta; });
+    if (a === 'canguro-girar') return cambio(y => { const ab = abajoDe(y); y.abajo = { ...ab, r: ((ab.r || 0) + 90) % 360 }; });
+    if (a === 'canguro-lado') return cambio(y => { delete y.abajo; });
     if (a === 'duplicar') {
       antes();
       const n = { ...x, id: uid(), x: rr(x.x + 0.3), y: rr(x.y + 0.3) };
@@ -1035,7 +1045,7 @@ function alSalir3D({ x, y, planta }) {
   guardarVista(); pintarTodo();
 }
 window.ARQ = {
-  get casa() { return casa; }, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, abajoDe, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
