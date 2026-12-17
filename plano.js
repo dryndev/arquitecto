@@ -228,7 +228,7 @@ function paredesDeSala(s) {
 }
 
 /** Tu casa (mi-casa.js), copiada para poder cambiarla */
-const miCasa = () => JSON.parse(JSON.stringify(window.MI_CASA));
+const miCasa = () => { const c = JSON.parse(JSON.stringify(window.MI_CASA)); if (c.medidas === 4) v16(c); return c; };
 
 /* ---------- Casa de ejemplo ---------- */
 function ejemplo() {
@@ -705,7 +705,8 @@ function panelHTML(ctx, extra = '') {
   const fija = bloqueado && s.k === 'pared';   // casa bloqueada: de la pared solo se pueden añadir huecos
   if (s.k === 'pared') {
     t = fija ? '🧱 Pared · 🔒' : '🧱 Pared';
-    cuerpo = fija ? '' : campoNum('largo', 'Largo', largo(o)) + campoNum('g', 'Grosor', o.g * 100, 'cm');
+    cuerpo = fija ? '' : campoNum('largo', 'Largo', largo(o)) + campoNum('g', 'Grosor', o.g * 100, 'cm')
+      + campoNum('alto', 'Alto', o.alto ?? casa.plantas[plantaIdx(o.p)]?.alto ?? 2.6);
     botones = '<button type="button" class="btn" data-a="puerta">+ 🚪 Puerta</button><button type="button" class="btn" data-a="ventana">+ 🪟 Ventana</button>';
   } else if (s.k === 'hueco') {
     t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}${o.tipo === 'puerta' ? ` · hoja ${num((o.an - 2 * marcoDe(o)) * 100)} cm` : ''}`;
@@ -749,6 +750,7 @@ function enlazarPanel(cont, ctx) {
       if (v == null || v <= 0) return;
       if (ctx.sel.k === 'pared') {
         if (c === 'g') x.g = Math.max(0.04, Math.min(0.6, v / 100));
+        if (c === 'alto') { x.alto = Math.max(0.1, Math.min(8, v)); if (Math.abs(x.alto - (casa.plantas[plantaIdx(x.p)]?.alto ?? 0)) < 0.001) delete x.alto; }
         if (c === 'largo') {
           const L = largo(x), ux = (x.x2 - x.x1) / L, uy = (x.y2 - x.y1) / L;
           const refs = puntosEnPlanta(x.p, x.x2, x.y2), nx = rr(x.x1 + ux * Math.max(0.1, v)), ny = rr(x.y1 + uy * Math.max(0.1, v));
@@ -1056,6 +1058,26 @@ if (nuevo) casa = window.MI_CASA ? miCasa() : ejemplo();
 plantaId = casa.plantas[0].id;
 // v6: tu casa con las medidas exactas de los planos. Si es tu casa (no la de ejemplo ni una vacía), se cambian
 // paredes, puertas, ventanas, habitaciones y escaleras, y se quedan los muebles que hayas puesto.
+// v16: el dormitorio de abajo a la derecha es un vestidor con la puerta a la terraza; la terraza es abierta
+// (barandilla de 1 m) y el patio tiene un muro de 1,5 m alrededor. Solo eso: lo demás se queda como lo tengas.
+function v16(c) {
+  const sala = id => c.salas.find(s => s.id === id), pared = id => c.paredes.find(w => w.id === id);
+  if (sala('s57')) sala('s57').nombre = 'Vestidor';
+  const h42 = c.huecos.find(h => h.id === 'h42');
+  if (h42 && h42.pared === 'w41') h42.t = 4.925;
+  if (sala('s58')) sala('s58').exterior = true;
+  const w26 = pared('w26');
+  if (w26 && Math.abs(w26.x2 - 7.225) < 0.01) { w26.x2 = 5.895; c.paredes.push({ id: 'w26b', p: w26.p, x1: 5.895, y1: w26.y1, x2: 7.225, y2: w26.y2, g: w26.g, alto: 1 }); }
+  for (const id of ['w43', 'w44']) if (pared(id)) pared(id).alto = 1;
+  c.huecos = c.huecos.filter(h => h.id !== 'h45');
+  const borde = sala('s24');
+  if (borde && !c.paredes.some(w => w.id === 'muro1')) {
+    const xs = borde.pts.map(p => p[0]), x0 = 6.045, x1 = Math.max(...xs), y0 = 0.075, y1 = 7.025, M = { p: 'p11', g: 0.2, alto: 1.5, color: '#e6c56e' };
+    c.paredes.push({ id: 'muro1', ...M, x1: x0, y1: y0, x2: x1, y2: y0 }, { id: 'muro2', ...M, x1: x1, y1: y0, x2: x1, y2: y1 }, { id: 'muro3', ...M, x1: x1, y1: y1, x2: x0, y2: y1 });
+  }
+  c.medidas = 5;
+}
+if (casa.medidas === 4 && casa.plantas.some(p => p.id === 'p11')) { v16(casa); guardar(); }
 if (casa.medidas === 3 && casa.plantas.some(p => p.id === 'p11')) {
   // v11: solo cambian las puertas de tu casa (lo demás se queda como lo tengas)
   for (const h of casa.huecos) {
@@ -1064,7 +1086,7 @@ if (casa.medidas === 3 && casa.plantas.some(p => p.id === 'p11')) {
     const w = paredDe(h);
     if (w) h.t = rr(Math.max(h.an / 2, Math.min(largo(w) - h.an / 2, h.t)));
   }
-  casa.medidas = 4; guardar();
+  casa.medidas = 4; v16(casa); guardar();
 }
 if (window.MI_CASA && (casa.medidas || 0) < 3 && (window.MI_CASA.medidas || 0) > (casa.medidas || 0) && casa.plantas.some(p => p.id === 'p11')) {
   const muebles = casa.muebles;

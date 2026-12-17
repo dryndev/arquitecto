@@ -167,7 +167,8 @@ function construirPared(w) {
   muros = muros.filter(m => m.id !== w.id);
   const i = A.plantaIdx(w.p);
   if (i < 0) return;
-  const b = A.base(i), alto = casa().plantas[i].alto, L = A.largo(w), g = w.g;
+  const b = A.base(i), alto = w.alto ?? casa().plantas[i].alto, L = A.largo(w), g = w.g;
+  const MAT = w.color ? mat(w.color, { roughness: 0.95 }) : PARED();
   if (L < 0.01) return;
   const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L;
   const G = new THREE.Group();
@@ -175,7 +176,7 @@ function construirPared(w) {
   const refP = { k: 'pared', id: w.id };
   const hs = casa().huecos.filter(h => h.pared === w.id).sort((a, c) => a.t - c.t);
   let x = -g / 2, solido = [], cierres = [];
-  const tramo = (a, c, y0, y1, ref = refP) => pieza(G, CAJA, a, y0, -g / 2, c, y1, g / 2, PARED(), ref);
+  const tramo = (a, c, y0, y1, ref = refP) => pieza(G, CAJA, a, y0, -g / 2, c, y1, g / 2, MAT, ref);
   for (const h of hs) {
     const a = Math.max(x, h.t - h.an / 2), c = Math.min(L, h.t + h.an / 2), refH = { k: 'hueco', id: h.id };
     if (c <= a) continue;
