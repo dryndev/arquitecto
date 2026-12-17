@@ -15,10 +15,18 @@ const teclas = new Set();
 const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
 const mirar = { id: null, x: 0, y: 0, t: 0, mov: 0 };
 /* Modo: 'edicion' (elegir y cambiar cosas) o 'juego' (correr, saltar, abrir puertas) */
-let modo = (() => { try { return localStorage.getItem('arq.modo') === 'juego' ? 'juego' : 'edicion'; } catch { return 'edicion'; } })();
+let modo = 'juego';   // un solo modo: se juega, y con el lápiz se edita lo que apuntas
 const estadoPuerta = new Map();   // id del hueco → { f: 0 cerrada … 1 abierta, obj: a dónde va }
 const puertas3d = new Map();      // id del hueco → { e, piv, abre } (abatible) o { e, corre, desliz } (corredera)
 let bobT = 0;
+const estadoCanguro = new Map();  // id del mueble → { f: 0 cerrada … 1 abierta, obj }
+const canguros3d = new Map();     // id → { e, abajo (grupo), patas: [mallas], m }
+/** La cama de abajo: primero sale de lado (f 0 → 0,6) y luego sube hasta la altura de la de arriba (0,6 → 1) */
+function aplicarCanguro(d) {
+  const { m } = d, sale = Math.min(1, d.e.f / 0.6), sube = Math.max(0, (d.e.f - 0.6) / 0.4), alto = (0.72 - 0.3) * m.al * sube;
+  d.abajo.position.set(sale * (m.an + 0.03), alto, 0);
+  for (const p of d.patas) { const h = alto + 0.07 * m.al; p.scale.y = Math.max(0.001, h); p.position.y = (-alto + 0.07 * m.al) / 2; }
+}
 function puerta3d(h, datos) {
   let e = estadoPuerta.get(h.id);
   if (!e) { e = { f: 1, obj: 1 }; estadoPuerta.set(h.id, e); }   // empiezan abiertas, como en el plano
@@ -128,7 +136,7 @@ function construirTodo() {
   if (mundo) { escena.remove(mundo); liberar(mundo); }
   mundo = new THREE.Group();
   escena.add(mundo);
-  grupos.clear(); muros = []; puertas3d.clear();
+  grupos.clear(); muros = []; puertas3d.clear(); canguros3d.clear();
   const tc = textura('cesped').clone(); tc.needsUpdate = true; tc.repeat.set(200, 200);
   const suelo = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#6f9a52', map: tc, roughness: 1 }));
   suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.02; suelo.receiveShadow = true; suelo.userData = { propia: true, matPropio: true };
@@ -344,9 +352,24 @@ function construirMueble(m) {
   const C = A.CATALOGO[m.tipo] || A.CATALOGO.bloque, ref = { k: 'mueble', id: m.id };
   const G = new THREE.Group();
   G.position.set(m.x, A.base(i), m.y); G.rotation.y = -m.rot * Math.PI / 180;
-  for (const [f, x0, y0, z0, x1, y1, z1, c] of C.piezas) {
+  const poner = (P, piezas) => { for (const [f, x0, y0, z0, x1, y1, z1, c] of piezas) {
     const material = c === 'm' ? mat(m.color) : c === 'cristal' ? CRISTAL() : mat(c);
-    pieza(G, FORMAS[f], (x0 - 0.5) * m.an, y0 * m.al, (z0 - 0.5) * m.fo, (x1 - 0.5) * m.an, y1 * m.al, (z1 - 0.5) * m.fo, material, ref);
+    pieza(P, FORMAS[f], (x0 - 0.5) * m.an, y0 * m.al, (z0 - 0.5) * m.fo, (x1 - 0.5) * m.an, y1 * m.al, (z1 - 0.5) * m.fo, material, ref);
+  } };
+  poner(G, C.piezas);
+  if (C.abajo) {   // cama canguro: la de abajo va en su propio grupo, con patas que crecen al subir
+    const abajo = new THREE.Group(); G.add(abajo);
+    poner(abajo, C.abajo);
+    const patas = [];
+    for (const [u, z] of [[0.1, 0.13], [0.9, 0.13], [0.1, 0.92], [0.9, 0.92]]) {
+      const p = pieza(abajo, CAJA, (u - 0.5) * m.an - 0.025, 0, (z - 0.5) * m.fo - 0.025, (u - 0.5) * m.an + 0.025, 1, (z - 0.5) * m.fo + 0.025, mat('#555'), ref);
+      patas.push(p);
+    }
+    let e = estadoCanguro.get(m.id);
+    if (!e) { e = { f: m.abierta ? 1 : 0 }; estadoCanguro.set(m.id, e); }
+    e.obj = m.abierta ? 1 : 0;
+    const d = { e, abajo, patas, m };
+    canguros3d.set(m.id, d); aplicarCanguro(d);
   }
   grupos.set('mueble:' + m.id, G);
   mundo.add(G);
@@ -393,7 +416,7 @@ function empujar(px, py, qx, qy, R) {
 function chocar(x, y, pies) {
   const i = plantaEn(pies);
   for (let vuelta = 0; vuelta < 3; vuelta++) {
-    for (const o of casa().muebles) {
+    for (const o of casa().muebles.flatMap(m => (canguros3d.get(m.id)?.e.f ?? 0) > 0.5 ? [m, { ...m, ...A.xyCanguro(m) }] : [m])) {
       if (A.plantaIdx(o.p) !== i) continue;
       if (o.al < 0.25 || o === llevando?.o) continue;
       let [u, v] = A.aLocal(o, x, y);
@@ -493,6 +516,11 @@ function paso() {
     d.e.f = d.e.obj > d.e.f ? Math.min(d.e.obj, d.e.f + dt * 2.2) : Math.max(d.e.obj, d.e.f - dt * 2.2);
     aplicarPuerta(d);
   }
+  for (const d of canguros3d.values()) {
+    if (d.e.f === d.e.obj) continue;
+    d.e.f = d.e.obj > d.e.f ? Math.min(d.e.obj, d.e.f + dt * 1.2) : Math.max(d.e.obj, d.e.f - dt * 1.2);
+    aplicarCanguro(d);
+  }
   // Balanceo de la cabeza al andar (modo juego)
   if (modo === 'juego' && (fw || st) && jug.vy === 0) bobT += dt * (vel / dt) * 3.2; else bobT *= 0.9;
   cam.position.y += modo === 'juego' ? Math.sin(bobT) * 0.035 : 0;
@@ -504,36 +532,39 @@ function paso() {
 }
 
 /* ---------- Modo juego: usar puertas y saltar ---------- */
+/** Lo que se puede usar donde apuntas: una puerta o una cama canguro */
 function puertaApuntada(nx = 0, ny = 0) {
   const s = apuntar(nx, ny, 3, true);
-  return s?.k === 'hueco' && puertas3d.has(s.id) ? puertas3d.get(s.id) : null;
+  if (s?.k === 'hueco' && puertas3d.has(s.id)) return puertas3d.get(s.id);
+  if (s?.k === 'mueble' && canguros3d.has(s.id)) return canguros3d.get(s.id);
+  return null;
 }
 function usar(nx = 0, ny = 0) {
   const d = puertaApuntada(nx, ny);
   if (!d) return false;
   d.e.obj = d.e.obj > 0.5 ? 0 : 1;
+  if (d.m) { d.m.abierta = d.e.obj > 0.5; A.guardar(); }   // la cama se queda como la dejes
   return true;
 }
 function pistaPuerta() {
   const d = document.pointerLockElement && puertaApuntada();
   ui.pista.hidden = !d;
-  if (d) ui.pista.textContent = `E · ${d.e.obj > 0.5 ? 'Cerrar' : 'Abrir'}`;
+  if (d) ui.pista.textContent = `E · ${d.e.obj > 0.5 ? 'Cerrar' : 'Abrir'}${d.m ? ' la cama' : ''}`;
 }
 function saltar() {
   if (modo !== 'juego' || jug.vy !== 0 || sueloEn(jug.x, jug.z, jug.y) < jug.y - 0.01) return;
   jug.vy = 4.3;
 }
-function ponerModo(m) {
-  modo = m;
-  try { localStorage.setItem('arq.modo', m); } catch { }
-  if (m === 'juego') { if (llevando) soltarLlevado(); cerrarPanel(); }
-  ui.raiz.classList.toggle('modo-juego', m === 'juego');
-  ui.modo.textContent = m === 'juego' ? '🎮 Juego' : '✏️ Edición';
-  ui.ayuda.innerHTML = m === 'juego'
-    ? '<b>Haz clic para jugar</b>WASD: andar · Mayús: correr · Espacio: saltar · Ratón: mirar<br>E o clic: abrir y cerrar puertas · Esc: soltar el ratón'
-    : '<b>Haz clic para editar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón';
+function ponerModo() {
+  ui.raiz.classList.add('modo-juego');
+  ui.ayuda.innerHTML = '<b>Haz clic para jugar</b>WASD: andar · Mayús: correr · Espacio: saltar · Ratón: mirar<br>E o clic: abrir y cerrar · F o clic derecho: ✏️ editar lo que miras · Esc: soltar el ratón';
   ui.pista.hidden = true;
-  [jug.x, jug.z] = chocar(jug.x, jug.z, jug.y);
+}
+/** El lápiz: abre el panel de lo que hay en la cruz */
+function editarApuntado() {
+  const s = apuntar();
+  if (!s) return A.toast('Apunta a algo con la cruz');
+  ctx.punto = s.punto; elegir(s);
 }
 
 /* ---------- Elegir y cambiar cosas ---------- */
@@ -700,6 +731,7 @@ function enlazar() {
     if (llevando && (k === 'q' || k === 'e')) girarLlevado(k === 'q' ? -15 : 15);
     if (modo === 'juego' && k === ' ') { e.preventDefault(); saltar(); }
     if (modo === 'juego' && k === 'e' && !llevando) usar();
+    if (k === 'f' && !llevando) editarApuntado();
     if (k === 'escape' && llevando) soltarLlevado();
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); historia(k === 'y' || e.shiftKey ? A.rehacer : A.deshacer); }
   });
@@ -750,9 +782,11 @@ function enlazar() {
   c.addEventListener('pointerup', finMirar); c.addEventListener('pointercancel', finMirar);
 
   $('#salir3d').onclick = salir;
-  ui.modo.onclick = () => ponerModo(modo === 'juego' ? 'edicion' : 'juego');
+  $('#editar3d').onclick = editarApuntado;
+  c.addEventListener('contextmenu', e => e.preventDefault());
+  c.addEventListener('mousedown', e => { if (e.button === 2 && document.pointerLockElement && !llevando) editarApuntado(); });
   $('#saltar3d').onpointerdown = ev => { ev.preventDefault(); saltar(); };
-  $('#usar3d').onclick = () => { if (!usar()) A.toast('Apunta a una puerta con la cruz'); };
+  $('#usar3d').onclick = () => { if (!usar()) A.toast('Apunta a una puerta o una cama canguro con la cruz'); };
   $('#deshacer3d').onclick = () => historia(A.deshacer);
   $('#rehacer3d').onclick = () => historia(A.rehacer);
   $('#soltar').onclick = soltarLlevado;
@@ -780,15 +814,15 @@ function crearUI() {
   const d = document.createElement('div');
   d.id = 'juego'; d.hidden = true;
   d.innerHTML = `<canvas id="c3d"></canvas><div class="mira"></div>
-    <div class="hud-arriba"><span class="hud-izq"><button type="button" class="btn" id="salir3d">✕ Plano</button><button type="button" class="btn" id="modo3d"></button></span><span id="info3d"></span><span class="hud-der"><button type="button" class="btn icono" id="deshacer3d" aria-label="Deshacer">↶</button><button type="button" class="btn icono" id="rehacer3d" aria-label="Rehacer">↷</button><button type="button" class="btn" id="mas3d">+ Mueble</button></span></div>
+    <div class="hud-arriba"><span class="hud-izq"><button type="button" class="btn" id="salir3d">✕ Plano</button></span><span id="info3d"></span><span class="hud-der"><button type="button" class="btn icono" id="deshacer3d" aria-label="Deshacer">↶</button><button type="button" class="btn icono" id="rehacer3d" aria-label="Rehacer">↷</button><button type="button" class="btn" id="mas3d">+ Mueble</button></span></div>
     <div id="joy"><div class="joy-pomo"></div></div>
     <div id="pista3d" hidden></div>
-    <div id="acciones-juego"><button type="button" class="btn redondo" id="usar3d" aria-label="Abrir o cerrar la puerta">✋</button><button type="button" class="btn redondo" id="saltar3d" aria-label="Saltar">⤒</button></div>
+    <div id="acciones-juego"><button type="button" class="btn redondo" id="editar3d" aria-label="Editar lo que apuntas">✏️</button><button type="button" class="btn redondo" id="usar3d" aria-label="Abrir o cerrar la puerta">✋</button><button type="button" class="btn redondo" id="saltar3d" aria-label="Saltar">⤒</button></div>
     <div id="llevar" hidden><button type="button" class="btn" data-giro="-15">↺</button><button type="button" class="btn" id="soltar">✔ Soltar</button><button type="button" class="btn" data-giro="15">↻</button></div>
     <div id="ayuda3d"><b>Haz clic para jugar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón</div>
     <div id="panel3d" class="panel" hidden></div>`;
   document.body.append(d);
-  ui = { raiz: d, canvas: $('#c3d', d), panel: $('#panel3d', d), llevar: $('#llevar', d), ayuda: $('#ayuda3d', d), joy: $('#joy', d), info: $('#info3d', d), modo: $('#modo3d', d), pista: $('#pista3d', d) };
+  ui = { raiz: d, canvas: $('#c3d', d), panel: $('#panel3d', d), llevar: $('#llevar', d), ayuda: $('#ayuda3d', d), joy: $('#joy', d), info: $('#info3d', d), pista: $('#pista3d', d) };
   d.classList.toggle('tactil', A.TACTIL);
   ui.joy.hidden = !A.TACTIL;
   ren = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true });
@@ -825,7 +859,7 @@ export function iniciar({ x, y, planta }) {
   jug.y = sueloEn(x, y, jug.y + 0.01);
   ui.raiz.hidden = false; ui.panel.hidden = true; ui.llevar.hidden = true; llevando = null;
   ui.ayuda.hidden = A.TACTIL;
-  ponerModo(modo);
+  ponerModo();
   document.getElementById('editor').inert = true;
   ajustar();
   construirTodo();

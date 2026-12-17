@@ -202,9 +202,11 @@ h2, h3 { margin: 0; }
 #juego .panel { bottom: calc(12px + env(safe-area-inset-bottom)); }
 /* v8: modo juego */
 .hud-izq { display: flex; gap: 6px; }
-#juego.modo-juego #deshacer3d, #juego.modo-juego #rehacer3d, #juego.modo-juego #mas3d { display: none; }
 #acciones-juego { display: none; position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); gap: 14px; align-items: flex-end; }
 #juego.modo-juego.tactil #acciones-juego { display: flex; }
+#juego:not(.tactil) #acciones-juego { display: flex; }
+#juego:not(.tactil) #usar3d, #juego:not(.tactil) #saltar3d { display: none; }
+#editar3d { width: 58px; height: 58px; font-size: 24px; }
 .btn.redondo { width: 68px; height: 68px; border-radius: 50%; font-size: 28px; background: rgba(20, 24, 32, .55); color: #fff; border: 2px solid rgba(255,255,255,.35); }
 #saltar3d { width: 80px; height: 80px; }
 #pista3d { position: absolute; left: 50%; top: 50%; transform: translate(-50%, 22px); background: rgba(20, 24, 32, .75); color: #fff; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; pointer-events: none; }
@@ -220,3 +222,8 @@ h2, h3 { margin: 0; }
   .chip { padding: 5px 10px; font-size: 13px; }
   #pista { max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* v10: casa bloqueada */
+#bloqueo.on { background: var(--accent-soft); border-color: var(--accent); }
+body.bloqueada .herramientas button:not([data-h="mover"]) { opacity: .35; }
+body.bloqueada #plano { cursor: grab; }

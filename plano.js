@@ -25,6 +25,10 @@ const CATALOGO = {
   sillon: { n: 'Sillón', e: '💺', an: 0.85, fo: 0.85, al: 0.9, c: '#9b5d4a', piezas: [P('b', 0, 0.12, 0, 1, 0.5, 1), P('b', 0, 0.5, 0, 1, 1, 0.25), P('b', 0, 0.5, 0.25, 0.15, 0.72, 1), P('b', 0.85, 0.5, 0.25, 1, 0.72, 1), ...patas(0.12, 0.08, '#333')] },
   cama: { n: 'Cama doble', e: '🛏️', an: 1.5, fo: 2, al: 0.5, c: '#7a5c42', piezas: [P('b', 0, 0.15, 0, 1, 0.6, 1), P('b', 0.02, 0.6, 0.03, 0.98, 1, 0.99, '#f3f1ea'), P('b', 0, 0, 0, 1, 2, 0.04), P('b', 0.08, 1, 0.06, 0.46, 1.2, 0.22, '#ffffff'), P('b', 0.54, 1, 0.06, 0.92, 1.2, 0.22, '#ffffff'), P('b', 0.02, 1, 0.4, 0.98, 1.06, 1, '#8fb3d9'), ...patas(0.15, 0.04)] },
   'cama-individual': { n: 'Cama individual', e: '🛌', an: 0.9, fo: 1.9, al: 0.5, c: '#7a5c42', piezas: [P('b', 0, 0.15, 0, 1, 0.6, 1), P('b', 0.02, 0.6, 0.03, 0.98, 1, 0.99, '#f3f1ea'), P('b', 0, 0, 0, 1, 1.8, 0.04), P('b', 0.15, 1, 0.06, 0.85, 1.2, 0.22, '#ffffff'), P('b', 0.02, 1, 0.4, 0.98, 1.06, 1, '#d98f6b'), ...patas(0.15, 0.06)] },
+  'cama-canguro': { n: 'Cama canguro', e: '🛏️', an: 0.9, fo: 1.9, al: 0.62, c: '#ece6dc',
+    piezas: [...patas(0.68, 0.05), P('b', 0, 0.6, 0, 1, 0.72, 1), P('b', 0.02, 0.72, 0.01, 0.98, 1, 0.99, '#f3f1ea'),
+      P('b', 0.15, 1, 0.04, 0.85, 1.14, 0.2, '#ffffff')],
+    abajo: [P('b', 0.07, 0.07, 0.1, 0.93, 0.3, 0.95), P('b', 0.08, 0.3, 0.11, 0.92, 0.55, 0.94, '#f3f1ea'), P('b', 0.22, 0.55, 0.14, 0.78, 0.68, 0.3, '#ffffff')] },
   armario: { n: 'Armario', e: '🚪', an: 1.2, fo: 0.6, al: 2.1, c: '#d8c3a5', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.497, 0.03, 0.99, 0.503, 0.97, 1.01, '#5c4a36'), P('b', 0.45, 0.45, 1, 0.47, 0.6, 1.03, '#555'), P('b', 0.53, 0.45, 1, 0.55, 0.6, 1.03, '#555')] },
   estanteria: { n: 'Estantería', e: '📚', an: 0.9, fo: 0.35, al: 1.9, c: '#c9a77c', piezas: [P('b', 0, 0, 0, 0.04, 1, 1), P('b', 0.96, 0, 0, 1, 1, 1), P('b', 0, 0, 0, 1, 1, 0.06), ...[0, 0.25, 0.5, 0.75, 0.98].map(y => P('b', 0, y, 0, 1, y + 0.02, 1)), P('b', 0.08, 0.27, 0.1, 0.4, 0.4, 0.9, '#b23b3b'), P('b', 0.5, 0.52, 0.1, 0.9, 0.63, 0.9, '#2f6db5'), P('b', 0.1, 0.77, 0.1, 0.55, 0.88, 0.9, '#3d8b4f')] },
   mesilla: { n: 'Mesilla', e: '🗄️', an: 0.45, fo: 0.4, al: 0.5, c: '#a0703c', piezas: [P('b', 0, 0, 0, 1, 1, 1), P('b', 0.05, 0.55, 1, 0.95, 0.57, 1.02, '#3d2b1a'), P('b', 0.4, 0.72, 1, 0.6, 0.78, 1.04, '#555')] },
@@ -369,6 +373,8 @@ function dibujarHueco(h, w) {
   cx.lineWidth = 2; cx.strokeStyle = marcado ? colores.sel : colores.pared;
   for (const [px, py] of [a, b]) linea(px - uy * w.g / 2, py + ux * w.g / 2, px + uy * w.g / 2, py - ux * w.g / 2);
 }
+/** Dónde queda la cama de abajo de una cama canguro abierta: al lado (hacia su derecha) */
+const xyCanguro = m => { const [x, y] = deLocal(m, m.an + 0.03, 0); return { x, y }; };
 function dibujarMueble(m) {
   const C = CATALOGO[m.tipo] || CATALOGO.bloque, marcado = esSel('mueble', m.id);
   poligono(esquinas(m)); cx.fillStyle = m.color + (m.tipo === 'alfombra' ? '88' : 'dd'); cx.fill();
@@ -376,6 +382,10 @@ function dibujarMueble(m) {
   // El frente, más marcado
   const [f1, f2] = [deLocal(m, -m.an / 2, m.fo / 2), deLocal(m, m.an / 2, m.fo / 2)];
   cx.lineWidth = marcado ? 3 : 2; linea(...f1, ...f2);
+  if (m.tipo === 'cama-canguro' && m.abierta) {
+    const o = { ...m, ...xyCanguro(m) };
+    poligono(esquinas(o)); cx.fillStyle = m.color + '99'; cx.fill(); cx.setLineDash([5, 4]); cx.lineWidth = 1.5; cx.stroke(); cx.setLineDash([]);
+  }
   const tam = Math.min(m.an, m.fo) * vista.s * 0.6;
   if (tam > 9 && m.tipo !== 'alfombra') { cx.font = `${Math.min(tam, 30)}px system-ui, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(C.e, ...aPant(m.x, m.y)); }
 }
@@ -520,7 +530,11 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = aMundo(e.offsetX, e.offsetY);
   const inicio = { px: e.offsetX, py: e.offsetY, x, y, vx: vista.x, vy: vista.y };
   if (e.button === 1 || e.button === 2) { gesto = { tipo: 'pan', ...inicio }; return; }
-  if (herramienta === 'mover') {
+  if (bloqueado) {
+    // Casa bloqueada: arrastrar solo mueve la vista
+    if (sel) { sel = null; pintarPanel(); }
+    gesto = { tipo: 'pan', ...inicio };
+  } else if (herramienta === 'mover') {
     const t = tocar(x, y);
     if (t) {
       if (!esSel(t.k, t.id)) { sel = { k: t.k, id: t.id }; pintarPanel(); }
@@ -694,7 +708,8 @@ function panelHTML(ctx, extra = '') {
     t = `${C.e} ${C.n}`;
     cuerpo = campoNum('an', 'Ancho', o.an) + campoNum('fo', 'Fondo', o.fo) + campoNum('al', 'Alto', o.al)
       + `<label class="campo"><span>Color</span><input data-c="color" type="color" value="${o.color}"></label>`;
-    botones = giros + '<button type="button" class="btn" data-a="duplicar">⧉ Duplicar</button>';
+    botones = (o.tipo === 'cama-canguro' ? `<button type="button" class="btn" data-a="canguro">${o.abierta ? '↩ Cerrar la cama de abajo' : '↔ Abrir la cama de abajo'}</button>` : '')
+      + giros + '<button type="button" class="btn" data-a="duplicar">⧉ Duplicar</button>';
   } else if (s.k === 'escalera') {
     const i = plantaIdx(o.p), arriba = casa.plantas[i + 1];
     t = `🪜 Escalera${arriba ? ` · sube a ${esc(arriba.nombre)}` : ''}`;
@@ -756,6 +771,7 @@ function enlazarPanel(cont, ctx) {
     }
     if (a === 'giro-u') return cambio(y => { y.giro = -(y.giro || -1); });
     if (a === 'sentido') return cambio(y => { if (!y.inv) y.inv = true; else { y.inv = false; y.lado = -y.lado; } });
+    if (a === 'canguro') return cambio(y => { y.abierta = !y.abierta; });
     if (a === 'duplicar') {
       antes();
       const n = { ...x, id: uid(), x: rr(x.x + 0.3), y: rr(x.y + 0.3) };
@@ -791,7 +807,24 @@ const HERRAMIENTAS = [
   ['mueble', '🛋️', 'Mueble', ''],
   ['escalera', '🪜', 'Escalera', 'Toca donde empieza a subir'],
 ];
+/* ---------- Bloquear la casa: solo se puede mirar (mover la vista y acercar) ---------- */
+let bloqueado = (() => { try { return localStorage.getItem('arq.bloqueo') === '1'; } catch { return false; } })();
+function pintarBloqueo() {
+  const b = $('#bloqueo');
+  b.textContent = bloqueado ? '🔒' : '🔓';
+  b.classList.toggle('on', bloqueado);
+  b.title = bloqueado ? 'Casa bloqueada: toca para desbloquear' : 'Bloquear la casa';
+  document.body.classList.toggle('bloqueada', bloqueado);
+}
+$('#bloqueo').onclick = () => {
+  bloqueado = !bloqueado;
+  try { localStorage.setItem('arq.bloqueo', bloqueado ? '1' : '0'); } catch { }
+  if (bloqueado) { sel = null; elegirHerramienta('mover'); pintarPanel(); }
+  pintarBloqueo(); dibujar();
+  toast(bloqueado ? '🔒 Casa bloqueada: arrastra para moverte sin cambiar nada' : '🔓 Casa desbloqueada');
+};
 function elegirHerramienta(h) {
+  if (bloqueado && h !== 'mover') return toast('🔒 La casa está bloqueada');
   if (h === 'mueble') return abrirCatalogo(tipo => {
     antes();
     const m = crearMueble(tipo, redondear(vista.x, 0.05), redondear(vista.y, 0.05));
@@ -962,7 +995,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); viajar(e.shiftKey ? futuro : pasado, e.shiftKey ? pasado : futuro); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); viajar(futuro, pasado); }
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { antes(); borrar(sel.k, sel.id); sel = null; guardar(); pintarTodo(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !bloqueado) { antes(); borrar(sel.k, sel.id); sel = null; guardar(); pintarTodo(); }
   else if (e.key === 'Escape') { if (sel) { sel = null; pintarPanel(); dibujar(); } else elegirHerramienta('mover'); }
 });
 
@@ -992,7 +1025,7 @@ function alSalir3D({ x, y, planta }) {
   guardarVista(); pintarTodo();
 }
 window.ARQ = {
-  get casa() { return casa; }, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
@@ -1015,6 +1048,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { le
 addEventListener('resize', ajustar);
 new ResizeObserver(ajustar).observe(cv);
 elegirHerramienta('mover');
+pintarBloqueo();
 pintarTodo();
 ajustar();
 if (nuevo) { encuadrar(); guardar(); }
