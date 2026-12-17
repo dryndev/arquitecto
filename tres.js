@@ -191,8 +191,9 @@ function construirPared(w) {
       solido.push([x, a]);
       const top = Math.min(alto, h.base + h.al);
       // Marco de la puerta o del paso
-      for (const [x0, x1] of [[a, a + 0.04], [c - 0.04, c]]) pieza(G, CAJA, x0, 0, -g / 2 - 0.01, x1, top, g / 2 + 0.01, MARCO(), refH);
-      pieza(G, CAJA, a, top - 0.04, -g / 2 - 0.01, c, top, g / 2 + 0.01, MARCO(), refH);
+      const mc = A.marcoDe(h);
+      for (const [x0, x1] of [[a, a + mc], [c - mc, c]]) pieza(G, CAJA, x0, 0, -g / 2 - 0.01, x1, top, g / 2 + 0.01, MARCO(), refH);
+      pieza(G, CAJA, a, top - Math.min(mc, 0.06), -g / 2 - 0.01, c, top, g / 2 + 0.01, MARCO(), refH);
       if (h.tipo === 'corredera' || h.tipo === 'puerta') {
         const toque = pieza(G, CAJA, a, 0, -g / 2, c, top, g / 2, MARCO(), refH);
         toque.layers.set(1); toque.castShadow = toque.receiveShadow = false;
@@ -213,9 +214,9 @@ function construirPared(w) {
       }
       if (h.tipo === 'puerta') {
         // La hoja gira sobre la bisagra; abierta queda contra la pared, hacia su lado (como en el plano)
-        const dir = h.inv ? -1 : 1, lado = h.lado || 1, largoH = h.an - 0.08;
-        const piv = new THREE.Group(); piv.position.set(h.inv ? c - 0.04 : a + 0.04, 0, 0); G.add(piv);
-        pieza(piv, CAJA, dir > 0 ? 0 : -largoH, 0.01, -0.02, dir > 0 ? largoH : 0, top - 0.05, 0.02, mat('#a7774a', { roughness: 0.6 }), refH);
+        const dir = h.inv ? -1 : 1, lado = h.lado || 1, largoH = h.an - 2 * mc;
+        const piv = new THREE.Group(); piv.position.set(h.inv ? c - mc : a + mc, 0, 0); G.add(piv);
+        pieza(piv, CAJA, dir > 0 ? 0 : -largoH, 0.01, -0.02, dir > 0 ? largoH : 0, top - Math.min(mc, 0.06) - 0.005, 0.02, mat('#a7774a', { roughness: 0.6 }), refH);
         const xp = dir * (largoH - 0.09);
         for (const z of [0.02, -0.07]) pieza(piv, CAJA, xp - 0.05, 1, z, xp + 0.05, 1.03, z + 0.05, mat('#c8c8c8', { metalness: 0.6, roughness: 0.3 }), refH);
         puerta3d(h, { piv, abre: -lado * dir * Math.PI / 2 });
@@ -786,7 +787,6 @@ function enlazar() {
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('mousedown', e => { if (e.button === 2 && document.pointerLockElement && !llevando) editarApuntado(); });
   $('#saltar3d').onpointerdown = ev => { ev.preventDefault(); saltar(); };
-  $('#usar3d').onclick = () => { if (!usar()) A.toast('Apunta a una puerta o una cama canguro con la cruz'); };
   $('#deshacer3d').onclick = () => historia(A.deshacer);
   $('#rehacer3d').onclick = () => historia(A.rehacer);
   $('#soltar').onclick = soltarLlevado;
@@ -817,7 +817,7 @@ function crearUI() {
     <div class="hud-arriba"><span class="hud-izq"><button type="button" class="btn" id="salir3d">✕ Plano</button></span><span id="info3d"></span><span class="hud-der"><button type="button" class="btn icono" id="deshacer3d" aria-label="Deshacer">↶</button><button type="button" class="btn icono" id="rehacer3d" aria-label="Rehacer">↷</button><button type="button" class="btn" id="mas3d">+ Mueble</button></span></div>
     <div id="joy"><div class="joy-pomo"></div></div>
     <div id="pista3d" hidden></div>
-    <div id="acciones-juego"><button type="button" class="btn redondo" id="editar3d" aria-label="Editar lo que apuntas">✏️</button><button type="button" class="btn redondo" id="usar3d" aria-label="Abrir o cerrar la puerta">✋</button><button type="button" class="btn redondo" id="saltar3d" aria-label="Saltar">⤒</button></div>
+    <div id="acciones-juego"><button type="button" class="btn redondo" id="editar3d" aria-label="Editar lo que apuntas">✏️</button><button type="button" class="btn redondo" id="saltar3d" aria-label="Saltar">⤒</button></div>
     <div id="llevar" hidden><button type="button" class="btn" data-giro="-15">↺</button><button type="button" class="btn" id="soltar">✔ Soltar</button><button type="button" class="btn" data-giro="15">↻</button></div>
     <div id="ayuda3d"><b>Haz clic para jugar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón</div>
     <div id="panel3d" class="panel" hidden></div>`;

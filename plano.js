@@ -49,7 +49,7 @@ const CATALOGO = {
   bloque: { n: 'Bloque', e: '📦', an: 1, fo: 1, al: 1, c: '#b9a98f', piezas: [P('b', 0, 0, 0, 1, 1, 1)] },
 };
 const HUECOS = {
-  puerta: { n: 'Puerta', e: '🚪', an: 0.8, al: 2.05, base: 0 },
+  puerta: { n: 'Puerta', e: '🚪', an: 0.78, al: 2.05, base: 0, marco: 0.08 },
   ventana: { n: 'Ventana', e: '🪟', an: 1.2, al: 1.2, base: 0.9 },
   paso: { n: 'Paso abierto', e: '⬜', an: 0.9, al: 2.1, base: 0 },
   corredera: { n: 'Puerta corredera', c: 'Corredera', e: '🪟', an: 1.8, al: 2.1, base: 0 },
@@ -70,6 +70,8 @@ const plantaIdx = id => casa.plantas.findIndex(p => p.id === id);
 const base = i => casa.plantas.slice(0, i).reduce((s, p) => s + p.alto, 0);
 const largo = w => Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
 const paredDe = h => casa.paredes.find(w => w.id === h.pared);
+/** Ancho de cada marco (a cada lado) de un hueco: el ancho del hueco lo incluye; la hoja es lo que queda en medio */
+const marcoDe = h => h.marco ?? 0.04;
 const plantaDe = (k, o) => k === 'hueco' ? paredDe(o)?.p : o.p;
 
 function casaVacia() { const p = uid(); return { v: 1, plantas: [{ id: p, nombre: 'Planta baja', alto: 2.6 }], paredes: [], huecos: [], salas: [], muebles: [], escaleras: [] }; }
@@ -182,6 +184,7 @@ function crearHueco(tipo, x, y, w = null) {
   if (L < D.an + 0.1) return toast('Esa pared es demasiado corta'), null;
   const t = proyectar(x, y, w.x1, w.y1, w.x2, w.y2).tc * L;
   const h = { id: uid(), pared: w.id, tipo, t: rr(Math.max(D.an / 2 + 0.05, Math.min(L - D.an / 2 - 0.05, t))), an: D.an, al: D.al, base: D.base, lado: 1, inv: false };
+  if (D.marco) h.marco = D.marco;
   casa.huecos.push(h);
   return h;
 }
@@ -358,13 +361,15 @@ function dibujarHueco(h, w) {
       poligono(quadPared(w, p[0] + nx * s, p[1] + ny * s, q[0] + nx * s, q[1] + ny * s, w.g * 0.22)); cx.fillStyle = colores.cristal; cx.fill(); cx.stroke();
     }
   } else if (h.tipo === 'puerta') {
-    const [hx0, hy0] = h.inv ? b : a, [jx, jy] = h.inv ? a : b, nx = -uy * h.lado, ny = ux * h.lado;
-    const ex = hx0 + nx * h.an, ey = hy0 + ny * h.an;
+    const mc = marcoDe(h), hoja = h.an - 2 * mc, sg = h.inv ? -1 : 1;
+    const [hx0, hy0] = h.inv ? [b[0] - ux * mc, b[1] - uy * mc] : [a[0] + ux * mc, a[1] + uy * mc];
+    const [jx, jy] = [hx0 + ux * hoja * sg, hy0 + uy * hoja * sg], nx = -uy * h.lado, ny = ux * h.lado;
+    const ex = hx0 + nx * hoja, ey = hy0 + ny * hoja;
     linea(hx0, hy0, ex, ey);
     const a0 = Math.atan2(ey - hy0, ex - hx0); let d = Math.atan2(jy - hy0, jx - hx0) - a0;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     cx.setLineDash([4, 3]); cx.beginPath();
-    for (let k = 0; k <= 16; k++) { const an = a0 + d * k / 16; cx[k ? 'lineTo' : 'moveTo'](...aPant(hx0 + Math.cos(an) * h.an, hy0 + Math.sin(an) * h.an)); }
+    for (let k = 0; k <= 16; k++) { const an = a0 + d * k / 16; cx[k ? 'lineTo' : 'moveTo'](...aPant(hx0 + Math.cos(an) * hoja, hy0 + Math.sin(an) * hoja)); }
     cx.stroke(); cx.setLineDash([]);
   } else {
     cx.setLineDash([3, 3]); linea(...a, ...b); cx.setLineDash([]);
@@ -694,9 +699,10 @@ function panelHTML(ctx, extra = '') {
     cuerpo = campoNum('largo', 'Largo', largo(o)) + campoNum('g', 'Grosor', o.g * 100, 'cm');
     botones = '<button type="button" class="btn" data-a="puerta">+ 🚪 Puerta</button><button type="button" class="btn" data-a="ventana">+ 🪟 Ventana</button>';
   } else if (s.k === 'hueco') {
-    t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}`;
+    t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}${o.tipo === 'puerta' ? ` · hoja ${num((o.an - 2 * marcoDe(o)) * 100)} cm` : ''}`;
     cuerpo = `<div class="segmentos">${Object.entries(HUECOS).map(([k, d]) => `<button type="button" class="${o.tipo === k ? 'on' : ''}" data-tipo="${k}">${d.e} ${d.c || d.n.split(' ')[0]}</button>`).join('')}</div>`
-      + campoNum('an', 'Ancho', o.an) + campoNum('al', 'Alto', o.al) + (o.tipo === 'ventana' ? campoNum('base', 'Desde el suelo', o.base) : '');
+      + campoNum('an', 'Ancho con marcos', o.an) + campoNum('al', 'Alto', o.al) + (o.tipo === 'ventana' ? campoNum('base', 'Desde el suelo', o.base) : '')
+      + (o.tipo === 'puerta' ? campoNum('marco', 'Cada marco', marcoDe(o) * 100, 'cm') : '');
     if (o.tipo === 'puerta') botones = '<button type="button" class="btn" data-a="sentido">⇄ Cambiar sentido</button>';
   } else if (s.k === 'sala') {
     t = `⬛ ${esc(o.nombre)} · ${num(area(o.pts))} m²`;
@@ -744,6 +750,7 @@ function enlazarPanel(cont, ctx) {
         if (c === 'an') x.an = Math.min(v, L - 0.02);
         if (c === 'al') x.al = Math.min(v, 6);
         if (c === 'base') x.base = Math.min(v, 5);
+        if (c === 'marco') x.marco = Math.max(0.01, Math.min(0.2, v / 100, (x.an - 0.3) / 2));
         x.t = Math.max(x.an / 2, Math.min(L - x.an / 2, x.t));
       } else x[c] = Math.min(v, 40);
     });
@@ -1025,7 +1032,7 @@ function alSalir3D({ x, y, planta }) {
   guardarVista(); pintarTodo();
 }
 window.ARQ = {
-  get casa() { return casa; }, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
@@ -1036,7 +1043,17 @@ if (nuevo) casa = window.MI_CASA ? miCasa() : ejemplo();
 plantaId = casa.plantas[0].id;
 // v6: tu casa con las medidas exactas de los planos. Si es tu casa (no la de ejemplo ni una vacía), se cambian
 // paredes, puertas, ventanas, habitaciones y escaleras, y se quedan los muebles que hayas puesto.
-if (window.MI_CASA && (window.MI_CASA.medidas || 0) > (casa.medidas || 0) && casa.plantas.some(p => p.id === 'p11')) {
+if (casa.medidas === 3 && casa.plantas.some(p => p.id === 'p11')) {
+  // v11: solo cambian las puertas de tu casa (lo demás se queda como lo tengas)
+  for (const h of casa.huecos) {
+    if (h.tipo !== 'puerta') continue;
+    if (h.id === 'h16') { h.an = 0.98; h.marco = 0.04; } else { h.an = 0.78; h.marco = 0.08; }
+    const w = paredDe(h);
+    if (w) h.t = rr(Math.max(h.an / 2, Math.min(largo(w) - h.an / 2, h.t)));
+  }
+  casa.medidas = 4; guardar();
+}
+if (window.MI_CASA && (casa.medidas || 0) < 3 && (window.MI_CASA.medidas || 0) > (casa.medidas || 0) && casa.plantas.some(p => p.id === 'p11')) {
   const muebles = casa.muebles;
   casa = miCasa();
   casa.muebles = muebles.filter(m => casa.plantas.some(p => p.id === m.p));

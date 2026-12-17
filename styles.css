@@ -205,7 +205,7 @@ h2, h3 { margin: 0; }
 #acciones-juego { display: none; position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); gap: 14px; align-items: flex-end; }
 #juego.modo-juego.tactil #acciones-juego { display: flex; }
 #juego:not(.tactil) #acciones-juego { display: flex; }
-#juego:not(.tactil) #usar3d, #juego:not(.tactil) #saltar3d { display: none; }
+#juego:not(.tactil) #saltar3d { display: none; }
 #editar3d { width: 58px; height: 58px; font-size: 24px; }
 .btn.redondo { width: 68px; height: 68px; border-radius: 50%; font-size: 28px; background: rgba(20, 24, 32, .55); color: #fff; border: 2px solid rgba(255,255,255,.35); }
 #saltar3d { width: 80px; height: 80px; }
