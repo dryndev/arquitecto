@@ -4,7 +4,10 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 
 const A = window.ARQ;
 const $ = (s, r = document) => r.querySelector(s);
-const OJOS = 1.62, RADIO = 0.25, PASO = 0.45, VEL = 2.6, CORRER = 5;
+/* Tu altura (en metros, se guarda en este dispositivo): los ojos quedan 12 cm por debajo */
+const leerAltura = () => { try { const v = Number(localStorage.getItem('arq.altura')); return v >= 1 && v <= 2.3 ? v : 1.74; } catch { return 1.74; } };
+let ALTURA = leerAltura(), OJOS = ALTURA - 0.12;
+const RADIO = 0.25, PASO = 0.45, VEL = 2.6, CORRER = 5;
 
 let ui, ren, escena, cam, mundo, reloj, sol, corriendo = false;
 const jug = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vy: 0 };
@@ -460,7 +463,7 @@ function chocaEscalera(x, y, pies) {
       if (!dx && !dy) dentroDeAlguna = true;
       const h = b + f * alto;
       // Choca con el escalón (o la losa de debajo) que te quedaría a la altura del cuerpo
-      if (h > pies + PASO && h - 0.35 < pies + 1.75) return true;
+      if (h > pies + PASO && h - 0.35 < pies + ALTURA) return true;
     }
   }
   return dentroDeAlguna && sueloEn(x, y, pies) < pies - PASO;
@@ -806,14 +809,16 @@ function enlazar() {
 
   $('#salir3d').onclick = salir;
   $('#editar3d').onclick = editarApuntado;
-  const caja = $('#caja-ajustes'), fov = $('#fov');
+  const caja = $('#caja-ajustes'), fov = $('#fov'), alt = $('#altura');
   $('#ajustes3d').onclick = () => {
     if (document.pointerLockElement) document.exitPointerLock();
     cerrarPanel(); fov.value = cam.fov; $('#fov-valor').textContent = `${cam.fov}°`;
+    alt.value = Math.round(ALTURA * 100); $('#altura-valor').textContent = `${Math.round(ALTURA * 100)} cm`;
     caja.hidden = !caja.hidden; ui.ayuda.hidden = true;
   };
   $('#cerrar-ajustes').onclick = () => { caja.hidden = true; };
   fov.oninput = () => ponerFov(Number(fov.value));
+  alt.oninput = () => ponerAltura(Number(alt.value) / 100);
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('mousedown', e => { if (e.button === 2 && document.pointerLockElement && !llevando) editarApuntado(); });
   $('#saltar3d').onpointerdown = ev => { ev.preventDefault(); saltar(); };
@@ -840,6 +845,11 @@ function ponerFov(v) {
   $('#fov-valor').textContent = `${v}°`;
   try { localStorage.setItem('arq.fov', String(v)); } catch { }
 }
+function ponerAltura(v) {
+  ALTURA = v; OJOS = v - 0.12;
+  $('#altura-valor').textContent = `${Math.round(v * 100)} cm`;
+  try { localStorage.setItem('arq.altura', String(v)); } catch { }
+}
 function ajustar() {
   if (!ren) return;
   const w = innerWidth, h = innerHeight;
@@ -855,7 +865,8 @@ function crearUI() {
     <div id="joy"><div class="joy-pomo"></div></div>
     <div id="pista3d" hidden></div>
     <div id="caja-ajustes" class="panel" hidden><div class="panel-cab"><b>⚙️ Ajustes</b><button type="button" class="btn icono" id="cerrar-ajustes" aria-label="Cerrar">✕</button></div>
-      <label class="campo ancho"><span>Campo de visión: <b id="fov-valor"></b></span><input type="range" id="fov" min="50" max="110" step="1"></label></div>
+      <label class="campo ancho"><span>Campo de visión: <b id="fov-valor"></b></span><input type="range" id="fov" min="50" max="110" step="1"></label>
+      <label class="campo ancho"><span>Tu altura: <b id="altura-valor"></b></span><input type="range" id="altura" min="100" max="220" step="1"></label></div>
     <div id="acciones-juego"><button type="button" class="btn redondo" id="editar3d" aria-label="Editar lo que apuntas">✏️</button><button type="button" class="btn redondo" id="saltar3d" aria-label="Saltar">⤒</button></div>
     <div id="llevar" hidden><button type="button" class="btn" data-giro="-15">↺</button><button type="button" class="btn" id="soltar">✔ Soltar</button><button type="button" class="btn" data-giro="15">↻</button></div>
     <div id="ayuda3d"><b>Haz clic para jugar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón</div>
