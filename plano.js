@@ -48,6 +48,7 @@ const HUECOS = {
   puerta: { n: 'Puerta', e: '🚪', an: 0.8, al: 2.05, base: 0 },
   ventana: { n: 'Ventana', e: '🪟', an: 1.2, al: 1.2, base: 0.9 },
   paso: { n: 'Paso abierto', e: '⬜', an: 0.9, al: 2.1, base: 0 },
+  corredera: { n: 'Puerta corredera', c: 'Corredera', e: '🪟', an: 1.8, al: 2.1, base: 0 },
 };
 
 /* ---------- La casa ----------
@@ -312,6 +313,7 @@ function dibujar() {
   // Salas
   for (const s of casa.salas.filter(s => s.p === plantaId)) {
     poligono(s.pts); cx.fillStyle = s.color + (esSel('sala', s.id) ? 'aa' : '66'); cx.fill();
+    if (s.piscina) { cx.strokeStyle = '#2b7fb0'; cx.lineWidth = 2; cx.stroke(); }
   }
   // Escaleras (las de esta planta y, en discontinuo, las que suben desde abajo)
   for (const e of casa.escaleras.filter(e => e.p === plantaId || (abajo && e.p === abajo.id))) dibujarEscalera(e, e.p !== plantaId);
@@ -345,6 +347,12 @@ function dibujarHueco(h, w) {
   if (h.tipo === 'ventana') {
     poligono(quadPared(w, ...a, ...b, w.g * 0.6)); cx.fillStyle = colores.cristal; cx.fill(); cx.stroke();
     linea(...a, ...b);
+  } else if (h.tipo === 'corredera') {
+    // Dos hojas de cristal, una delante de la otra
+    const m = [hx, hy], nx = -uy * w.g * 0.18, ny = ux * w.g * 0.18;
+    for (const [p, q, s] of [[a, [m[0] + ux * 0.05, m[1] + uy * 0.05], 1], [[m[0] - ux * 0.05, m[1] - uy * 0.05], b, -1]]) {
+      poligono(quadPared(w, p[0] + nx * s, p[1] + ny * s, q[0] + nx * s, q[1] + ny * s, w.g * 0.22)); cx.fillStyle = colores.cristal; cx.fill(); cx.stroke();
+    }
   } else if (h.tipo === 'puerta') {
     const [hx0, hy0] = h.inv ? b : a, [jx, jy] = h.inv ? a : b, nx = -uy * h.lado, ny = ux * h.lado;
     const ex = hx0 + nx * h.an, ey = hy0 + ny * h.an;
@@ -673,7 +681,7 @@ function panelHTML(ctx, extra = '') {
     botones = '<button type="button" class="btn" data-a="puerta">+ 🚪 Puerta</button><button type="button" class="btn" data-a="ventana">+ 🪟 Ventana</button>';
   } else if (s.k === 'hueco') {
     t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}`;
-    cuerpo = `<div class="segmentos">${Object.entries(HUECOS).map(([k, d]) => `<button type="button" class="${o.tipo === k ? 'on' : ''}" data-tipo="${k}">${d.e} ${d.n.split(' ')[0]}</button>`).join('')}</div>`
+    cuerpo = `<div class="segmentos">${Object.entries(HUECOS).map(([k, d]) => `<button type="button" class="${o.tipo === k ? 'on' : ''}" data-tipo="${k}">${d.e} ${d.c || d.n.split(' ')[0]}</button>`).join('')}</div>`
       + campoNum('an', 'Ancho', o.an) + campoNum('al', 'Alto', o.al) + (o.tipo === 'ventana' ? campoNum('base', 'Desde el suelo', o.base) : '');
     if (o.tipo === 'puerta') botones = '<button type="button" class="btn" data-a="sentido">⇄ Cambiar sentido</button>';
   } else if (s.k === 'sala') {

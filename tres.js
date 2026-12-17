@@ -57,6 +57,20 @@ function textura(tipo) {
     for (let k = 0; k <= 3; k++) { g.fillRect(k * N / 3 - 1.5, 0, 3, N); g.fillRect(0, k * N / 3 - 1.5, N, 3); }
   } else if (tipo === 'cemento') {
     g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, N, N); ruido(9000, 170, 240, 3); ruido(600, 140, 180, 5);
+  } else if (tipo === 'terrazo') {
+    g.fillStyle = '#eadfd2'; g.fillRect(0, 0, N, N);
+    const cols = ['#b4614a', '#8c4537', '#d99c86', '#f6f1ec', '#a5816a', '#6b4639', '#c98a70', '#e4c2b0', '#9a9087'];
+    for (let i = 0; i < 5200; i++) {
+      g.fillStyle = cols[(Math.random() * cols.length) | 0];
+      const x = rnd(0, N), y = rnd(0, N), r = Math.random() < 0.85 ? rnd(1, 4) : rnd(4, 9), lados = 3 + ((Math.random() * 4) | 0);
+      g.beginPath();
+      for (let k = 0; k < lados; k++) { const a = k / lados * Math.PI * 2 + rnd(0, 1); g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r * rnd(0.6, 1.3), y + Math.sin(a) * r * rnd(0.6, 1.3)); }
+      g.fill();
+    }
+  } else if (tipo === 'losa') {
+    g.fillStyle = '#ddd'; g.fillRect(0, 0, N, N); ruido(5000, 190, 240, 4);
+    g.fillStyle = 'rgba(0,0,0,.4)';
+    for (let k = 0; k <= 2; k++) { g.fillRect(k * N / 2 - 2, 0, 4, N); g.fillRect(0, k * N / 2 - 2, N, 4); }
   } else if (tipo === 'cesped') {
     g.fillStyle = '#cfcfcf'; g.fillRect(0, 0, N, N); ruido(16000, 150, 255, 3);
   }
@@ -64,7 +78,7 @@ function textura(tipo) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return (texturas[tipo] = t);
 }
-const tipoSuelo = s => /garaje/i.test(s.nombre) ? 'cemento' : /ba[ñn]o|aseo|cocina(?! y sal)|terraza|lavader/i.test(s.nombre) ? 'baldosa' : 'parquet';
+const tipoSuelo = s => s.suelo || (/garaje/i.test(s.nombre) ? 'cemento' : /ba[ñn]o|aseo|cocina(?! y sal)|terraza|lavader/i.test(s.nombre) ? 'baldosa' : 'parquet');
 /* Recortar un suelo o techo por donde pasa una escalera (planos que quitan lo que queda dentro del rectángulo) */
 function planosRecorte(e) {
   const q = A.esquinas(e), planos = [];
@@ -155,6 +169,16 @@ function construirPared(w) {
       // Marco de la puerta o del paso
       for (const [x0, x1] of [[a, a + 0.04], [c - 0.04, c]]) pieza(G, CAJA, x0, 0, -g / 2 - 0.01, x1, top, g / 2 + 0.01, MARCO(), refH);
       pieza(G, CAJA, a, top - 0.04, -g / 2 - 0.01, c, top, g / 2 + 0.01, MARCO(), refH);
+      if (h.tipo === 'corredera') {
+        const medio = (a + c) / 2, hoja = (x0, x1, z) => {
+          for (const [u0, u1] of [[x0, x0 + 0.05], [x1 - 0.05, x1]]) pieza(G, CAJA, u0, 0, z - 0.025, u1, top - 0.04, z + 0.025, MARCO(), refH);
+          pieza(G, CAJA, x0, 0, z - 0.025, x1, 0.06, z + 0.025, MARCO(), refH);
+          pieza(G, CAJA, x0, top - 0.1, z - 0.025, x1, top - 0.04, z + 0.025, MARCO(), refH);
+          pieza(G, CAJA, x0 + 0.05, 0.06, z - 0.006, x1 - 0.05, top - 0.1, z + 0.006, CRISTAL(), refH);
+        };
+        hoja(a + 0.04, medio + 0.03, -0.03);          // la fija
+        hoja(a + 0.08, medio + 0.07, 0.03);           // la que se abre, corrida encima de la fija
+      }
       if (h.tipo === 'puerta') {
         // La hoja, abierta contra la pared (como en el plano)
         const bis = h.inv ? c - 0.04 : a + 0.04, lado = h.lado || 1, z0 = lado > 0 ? g / 2 : -g / 2 - (h.an - 0.08), z1 = lado > 0 ? g / 2 + (h.an - 0.08) : -g / 2;
@@ -205,6 +229,14 @@ function construirSala(s) {
   const enTecho = separar(quePisan(casa().escaleras.filter(e => e.p === s.p)));
   const conRecorte = (m, planos) => { if (!planos) return m; const c = m.clone(); c.clippingPlanes = planos; c.clipIntersection = true; return c; };
   const G = new THREE.Group();
+  muros = muros.filter(m => m.id !== s.id);
+  if (s.piscina) { construirPiscina(s, G, b, i); grupos.set('sala:' + s.id, G); mundo.add(G); return; }
+  if (s.relleno && b > 0) {   // el terreno: un bloque macizo desde el suelo de la calle hasta esta planta
+    const ge = new THREE.ExtrudeGeometry(formaDe(s.pts), { depth: b, bevelEnabled: false });
+    const t = new THREE.Mesh(ge, mat('#e2cf8f', { roughness: 0.95 }));
+    t.rotation.x = -Math.PI / 2; t.castShadow = t.receiveShadow = true; t.userData.propia = true;
+    G.add(t);
+  }
   const tex = textura(tipoSuelo(s));
   const gs = new THREE.ShapeGeometry(formaDe(s.pts, enSuelo.agujeros));
   // Las coordenadas de la forma están en metros: la textura se repite cada metro (y -y para que no salga al revés)
@@ -216,9 +248,29 @@ function construirSala(s) {
   const techo = new THREE.Mesh(gt, conRecorte(TECHO(), enTecho.recorte));
   techo.rotation.x = -Math.PI / 2; techo.position.y = b + alto - 0.003;
   techo.userData = { propia: true, matPropio: !!enTecho.recorte };
-  G.add(piso, techo);
+  G.add(piso);
+  if (!s.exterior) G.add(techo); else gt.dispose();
   grupos.set('sala:' + s.id, G);
   mundo.add(G);
+}
+/** Piscina: vaso de gresite azul, borde de piedra, agua y el bloque de tierra debajo. No se puede entrar (es un hueco). */
+function construirPiscina(s, G, b, i) {
+  const [x0, x1, y0, y1] = cajaDe(s.pts), prof = Math.min(s.prof || 1.5, Math.max(0.5, b - 0.05));
+  const GRES = mat('#4aa3cf', { map: textura('baldosa'), roughness: 0.35 }), PIEDRA = mat('#ece6dc', { roughness: 0.8 });
+  if (b - prof > 0.01) pieza(G, CAJA, x0, 0, y0, x1, b - prof, y1, mat('#e2cf8f', { roughness: 0.95 }));
+  pieza(G, CAJA, x0, b - prof, y0, x1, b - prof + 0.02, y1, GRES);
+  pieza(G, CAJA, x0, b - prof, y0, x0 + 0.02, b, y1, GRES); pieza(G, CAJA, x1 - 0.02, b - prof, y0, x1, b, y1, GRES);
+  pieza(G, CAJA, x0, b - prof, y0, x1, b, y0 + 0.02, GRES); pieza(G, CAJA, x0, b - prof, y1 - 0.02, x1, b, y1, GRES);
+  // Borde (piedra de coronación)
+  const r = 0.3;
+  pieza(G, CAJA, x0 - r, b, y0 - r, x1 + r, b + 0.04, y0, PIEDRA); pieza(G, CAJA, x0 - r, b, y1, x1 + r, b + 0.04, y1 + r, PIEDRA);
+  pieza(G, CAJA, x0 - r, b, y0, x0, b + 0.04, y1, PIEDRA); pieza(G, CAJA, x1, b, y0, x1 + r, b + 0.04, y1, PIEDRA);
+  const agua = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshStandardMaterial({ color: '#2f9fd0', transparent: true, opacity: 0.62, roughness: 0.05, metalness: 0.1 }));
+  agua.rotation.x = -Math.PI / 2; agua.position.set((x0 + x1) / 2, b - 0.14, (y0 + y1) / 2);
+  agua.userData = { ref: { k: 'sala', id: s.id }, propia: true, matPropio: true };
+  G.add(agua);
+  // Que no se pueda caer dentro: el borde hace de pared baja
+  for (const [ax, ay, bx, by] of [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]]) muros.push({ id: s.id, i, x1: ax, y1: ay, x2: bx, y2: by, r: 0.02 });
 }
 function construirEscalera(e) {
   quitar('escalera:' + e.id);
@@ -291,7 +343,7 @@ function sueloEn(x, y, pies) {
     const b = A.base(i);
     if (b <= pies + PASO) {
       let hay = i === 0;
-      if (!hay) hay = casa().salas.some(s => s.p === pl.id && A.dentro(x, y, s.pts)) && !casa().escaleras.some(e => e.p === plantas()[i - 1].id && A.enRect(e, x, y));
+      if (!hay) hay = casa().salas.some(s => s.p === pl.id && !s.piscina && A.dentro(x, y, s.pts)) && !casa().escaleras.some(e => e.p === plantas()[i - 1].id && A.enRect(e, x, y));
       if (hay) mejor = Math.max(mejor, b);
     }
     for (const e of casa().escaleras) {
