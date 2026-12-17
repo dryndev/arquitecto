@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Arquitecto</title>
+  <meta name="description" content="Dibuja el plano de tu casa y paséate por ella en 3D.">
+  <meta name="theme-color" content="#1d4ed8">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Arquitecto">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="editor">
+    <header class="barra">
+      <div class="plantas" id="plantas"></div>
+      <div class="acciones">
+        <button type="button" class="btn icono" id="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button>
+        <button type="button" class="btn icono" id="rehacer" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷</button>
+        <button type="button" class="btn icono" id="menu" aria-label="Menú">⋯</button>
+        <button type="button" class="btn primario" id="jugar">▶ 3D</button>
+      </div>
+    </header>
+    <div class="lienzo">
+      <canvas id="plano"></canvas>
+      <div id="pista" hidden></div>
+      <div class="zoom"><button type="button" class="btn icono" data-zoom="1.3" aria-label="Acercar">+</button><button type="button" class="btn icono" data-zoom="0.77" aria-label="Alejar">−</button><button type="button" class="btn icono" id="encuadrar" aria-label="Ver toda la casa">⛶</button></div>
+    </div>
+    <div id="panel" class="panel" hidden></div>
+    <nav class="herramientas" id="herramientas"></nav>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="plano.js"></script>
+</body>
+</html>

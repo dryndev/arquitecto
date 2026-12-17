@@ -1,0 +1,545 @@
+/* Arquitecto en 3D: paséate por la casa en primera persona y cambia cosas mientras andas.
+ * En el plano (x, y) pasa a ser (x, altura, y). */
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
+
+const A = window.ARQ;
+const $ = (s, r = document) => r.querySelector(s);
+const OJOS = 1.62, RADIO = 0.25, PASO = 0.45, VEL = 2.6, CORRER = 5;
+
+let ui, ren, escena, cam, mundo, reloj, corriendo = false;
+const jug = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vy: 0 };
+let muros = [];            // tramos de pared que no se pueden atravesar: { x1, y1, x2, y2, r, i (planta) }
+const grupos = new Map();  // 'k:id' → objeto 3D (para recolocarlo sin reconstruir todo)
+let elegido = null, marco = null, llevando = null;
+const teclas = new Set();
+const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
+const mirar = { id: null, x: 0, y: 0, t: 0, mov: 0 };
+
+/* ---------- Materiales y formas (compartidos) ---------- */
+const CAJA = new THREE.BoxGeometry(1, 1, 1);
+const CIL = new THREE.CylinderGeometry(0.5, 0.5, 1, 20);
+const CILZ = new THREE.CylinderGeometry(0.5, 0.5, 1, 20).rotateX(Math.PI / 2);
+const ESF = new THREE.SphereGeometry(0.5, 16, 12);
+const FORMAS = { b: CAJA, c: CIL, cz: CILZ, s: ESF };
+const mats = new Map();
+function mat(color, extra = {}) {
+  const k = color + JSON.stringify(extra);
+  if (!mats.has(k)) mats.set(k, new THREE.MeshLambertMaterial({ color, ...extra }));
+  return mats.get(k);
+}
+const CRISTAL = () => mat('#a9d8ee', { transparent: true, opacity: 0.32, depthWrite: false });
+const PARED = () => mat('#f1eee7'), MARCO = () => mat('#ffffff'), MADERA = () => mat('#8b5e34'), TECHO = () => mat('#ffffff', { side: THREE.BackSide, emissive: '#8f8c86' });
+
+/* ---------- Construir la casa ---------- */
+const casa = () => A.casa;
+const pieza = (padre, forma, x0, y0, z0, x1, y1, z1, material, ref) => {
+  if (x1 - x0 < 0.002 || y1 - y0 < 0.002 || z1 - z0 < 0.002) return null;
+  const m = new THREE.Mesh(forma, material);
+  m.scale.set(x1 - x0, y1 - y0, z1 - z0);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  if (ref) m.userData.ref = ref;
+  padre.add(m);
+  return m;
+};
+function liberar(o) { o.traverse(m => { if (m.geometry && m.userData.propia) m.geometry.dispose(); }); }
+
+function construirTodo() {
+  if (mundo) { escena.remove(mundo); liberar(mundo); }
+  mundo = new THREE.Group();
+  escena.add(mundo);
+  grupos.clear(); muros = [];
+  const suelo = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat('#7fa864'));
+  suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.02; suelo.userData.propia = true;
+  mundo.add(suelo);
+  for (const w of casa().paredes) construirPared(w);
+  for (const s of casa().salas) construirSala(s);
+  for (const e of casa().escaleras) construirEscalera(e);
+  for (const m of casa().muebles) construirMueble(m);
+  if (elegido) marcar(elegido);
+}
+function quitar(clave) { const g = grupos.get(clave); if (g) { mundo.remove(g); liberar(g); grupos.delete(clave); } }
+
+function construirPared(w) {
+  quitar('pared:' + w.id);
+  muros = muros.filter(m => m.id !== w.id);
+  const i = A.plantaIdx(w.p);
+  if (i < 0) return;
+  const b = A.base(i), alto = casa().plantas[i].alto, L = A.largo(w), g = w.g;
+  if (L < 0.01) return;
+  const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L;
+  const G = new THREE.Group();
+  G.position.set(w.x1, b, w.y1); G.rotation.y = -Math.atan2(uy, ux);
+  const refP = { k: 'pared', id: w.id };
+  const hs = casa().huecos.filter(h => h.pared === w.id).sort((a, c) => a.t - c.t);
+  let x = -g / 2, solido = [];
+  const tramo = (a, c, y0, y1, ref = refP) => pieza(G, CAJA, a, y0, -g / 2, c, y1, g / 2, PARED(), ref);
+  for (const h of hs) {
+    const a = Math.max(x, h.t - h.an / 2), c = Math.min(L, h.t + h.an / 2), refH = { k: 'hueco', id: h.id };
+    if (c <= a) continue;
+    tramo(x, a, 0, alto);
+    tramo(a, c, Math.min(alto, h.base + h.al), alto, refH);
+    if (h.tipo === 'ventana') {
+      tramo(a, c, 0, h.base, refH);
+      pieza(G, CAJA, a - 0.03, h.base - 0.03, -g / 2 - 0.04, c + 0.03, h.base, g / 2 + 0.04, MARCO(), refH);
+      const top = Math.min(alto, h.base + h.al);
+      for (const [x0, x1] of [[a, a + 0.05], [c - 0.05, c], [(a + c) / 2 - 0.025, (a + c) / 2 + 0.025]]) pieza(G, CAJA, x0, h.base, -0.03, x1, top, 0.03, MARCO(), refH);
+      pieza(G, CAJA, a, top - 0.05, -0.03, c, top, 0.03, MARCO(), refH);
+      pieza(G, CAJA, a, h.base, -0.008, c, top, 0.008, CRISTAL(), refH);
+      solido.push([x, c]);
+    } else {
+      solido.push([x, a]);
+      const top = Math.min(alto, h.base + h.al);
+      // Marco de la puerta o del paso
+      for (const [x0, x1] of [[a, a + 0.04], [c - 0.04, c]]) pieza(G, CAJA, x0, 0, -g / 2 - 0.01, x1, top, g / 2 + 0.01, MARCO(), refH);
+      pieza(G, CAJA, a, top - 0.04, -g / 2 - 0.01, c, top, g / 2 + 0.01, MARCO(), refH);
+      if (h.tipo === 'puerta') {
+        // La hoja, abierta contra la pared (como en el plano)
+        const bis = h.inv ? c - 0.04 : a + 0.04, lado = h.lado || 1, z0 = lado > 0 ? g / 2 : -g / 2 - (h.an - 0.08), z1 = lado > 0 ? g / 2 + (h.an - 0.08) : -g / 2;
+        const xh = h.inv ? bis - 0.04 : bis;
+        pieza(G, CAJA, xh, 0.01, z0, xh + 0.04, top - 0.05, z1, mat('#a7774a'), refH);
+        const zp = lado > 0 ? z1 - 0.1 : z0 + 0.1;
+        pieza(G, CAJA, xh - 0.03, 1, zp - 0.06, xh + 0.07, 1.03, zp, mat('#c8c8c8'), refH);
+      }
+    }
+    x = c;
+  }
+  tramo(x, L + g / 2, 0, alto);
+  solido.push([x, L + g / 2]);
+  grupos.set('pared:' + w.id, G);
+  mundo.add(G);
+  for (const [s, e] of solido) if (e - s > 0.01) muros.push({ id: w.id, i, x1: w.x1 + ux * s, y1: w.y1 + uy * s, x2: w.x1 + ux * e, y2: w.y1 + uy * e, r: g / 2 });
+}
+
+function formaDe(pts, agujeros = []) {
+  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y)));
+  for (const h of agujeros) s.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, -y))));
+  return s;
+}
+function construirSala(s) {
+  quitar('sala:' + s.id);
+  const i = A.plantaIdx(s.p);
+  if (i < 0) return;
+  const b = A.base(i), alto = casa().plantas[i].alto;
+  const debajo = casa().plantas[i - 1], ref = { k: 'sala', id: s.id };
+  // Agujeros: en el suelo, las escaleras que suben desde abajo; en el techo, las que suben desde esta planta
+  const dentroDel = es => es.filter(e => A.esquinas(e).every(([x, y]) => A.dentro(x, y, s.pts))).map(e => A.esquinas(e));
+  const agSuelo = debajo ? dentroDel(casa().escaleras.filter(e => e.p === debajo.id)) : [];
+  const agTecho = dentroDel(casa().escaleras.filter(e => e.p === s.p));
+  const G = new THREE.Group();
+  const gs = new THREE.ShapeGeometry(formaDe(s.pts, agSuelo));
+  const piso = new THREE.Mesh(gs, mat(s.color));
+  piso.rotation.x = -Math.PI / 2; piso.position.y = b + 0.003; piso.userData = { ref, propia: true };
+  const gt = new THREE.ShapeGeometry(formaDe(s.pts, agTecho));
+  const techo = new THREE.Mesh(gt, TECHO());
+  techo.rotation.x = -Math.PI / 2; techo.position.y = b + alto - 0.003; techo.userData.propia = true;
+  G.add(piso, techo);
+  grupos.set('sala:' + s.id, G);
+  mundo.add(G);
+}
+function construirEscalera(e) {
+  quitar('escalera:' + e.id);
+  const i = A.plantaIdx(e.p);
+  if (i < 0) return;
+  const b = A.base(i), alto = casa().plantas[i].alto, n = Math.max(2, Math.round(alto / 0.18)), ref = { k: 'escalera', id: e.id };
+  const G = new THREE.Group();
+  G.position.set(e.x, b, e.y); G.rotation.y = -e.rot * Math.PI / 180;
+  const fondo = e.fo / n;
+  for (let k = 0; k < n; k++) {
+    pieza(G, CAJA, -e.an / 2, (k + 1) * alto / n - 0.05, -e.fo / 2 + k * fondo, e.an / 2, (k + 1) * alto / n, -e.fo / 2 + (k + 1) * fondo + 0.02, mat('#a0764c'), ref);
+    pieza(G, CAJA, -e.an / 2, 0, -e.fo / 2 + k * fondo, e.an / 2, (k + 1) * alto / n - 0.05, -e.fo / 2 + (k + 1) * fondo, mat('#e9e4da'), ref);
+  }
+  // Barandilla a un lado
+  const bar = new THREE.Mesh(CAJA, mat('#555'));
+  const lg = Math.hypot(e.fo, alto);
+  bar.scale.set(0.04, 0.05, lg); bar.position.set(e.an / 2 - 0.03, alto / 2 + 0.9, 0); bar.rotation.x = -Math.atan2(alto, e.fo);
+  bar.userData.ref = ref; G.add(bar);
+  grupos.set('escalera:' + e.id, G);
+  mundo.add(G);
+}
+function construirMueble(m) {
+  quitar('mueble:' + m.id);
+  const i = A.plantaIdx(m.p);
+  if (i < 0) return;
+  const C = A.CATALOGO[m.tipo] || A.CATALOGO.bloque, ref = { k: 'mueble', id: m.id };
+  const G = new THREE.Group();
+  G.position.set(m.x, A.base(i), m.y); G.rotation.y = -m.rot * Math.PI / 180;
+  for (const [f, x0, y0, z0, x1, y1, z1, c] of C.piezas) {
+    const material = c === 'm' ? mat(m.color) : c === 'cristal' ? CRISTAL() : mat(c);
+    pieza(G, FORMAS[f], (x0 - 0.5) * m.an, y0 * m.al, (z0 - 0.5) * m.fo, (x1 - 0.5) * m.an, y1 * m.al, (z1 - 0.5) * m.fo, material, ref);
+  }
+  grupos.set('mueble:' + m.id, G);
+  mundo.add(G);
+}
+function reconstruir(sel) {
+  const o = A.casa[{ pared: 'paredes', hueco: 'huecos', sala: 'salas', mueble: 'muebles', escalera: 'escaleras' }[sel.k]]?.find(x => x.id === sel.id);
+  if (!o) return construirTodo();
+  if (sel.k === 'mueble') construirMueble(o);
+  else if (sel.k === 'hueco') construirPared(A.paredDe(o));
+  else if (sel.k === 'pared') construirPared(o);
+  else if (sel.k === 'sala') construirSala(o);
+  else construirTodo();
+  if (elegido) marcar(elegido);
+}
+
+/* ---------- Andar: suelo, choques ---------- */
+const plantas = () => casa().plantas;
+/** Altura del suelo bajo (x, y) para alguien con los pies a la altura «pies» */
+function sueloEn(x, y, pies) {
+  let mejor = -Infinity;
+  plantas().forEach((pl, i) => {
+    const b = A.base(i);
+    if (b <= pies + PASO) {
+      let hay = i === 0;
+      if (!hay) hay = casa().salas.some(s => s.p === pl.id && A.dentro(x, y, s.pts)) && !casa().escaleras.some(e => e.p === plantas()[i - 1].id && A.enRect(e, x, y));
+      if (hay) mejor = Math.max(mejor, b);
+    }
+    for (const e of casa().escaleras) {
+      if (e.p !== pl.id || !A.enRect(e, x, y)) continue;
+      const v = A.aLocal(e, x, y)[1], h = b + Math.max(0, Math.min(1, (v + e.fo / 2) / e.fo)) * pl.alto;
+      if (h <= pies + PASO) mejor = Math.max(mejor, h);
+    }
+  });
+  return mejor === -Infinity ? 0 : mejor;
+}
+const plantaEn = pies => { let r = 0; plantas().forEach((p, i) => { if (A.base(i) - 0.3 <= pies) r = i; }); return r; };
+function empujar(px, py, qx, qy, R) {
+  const dx = px - qx, dy = py - qy, d = Math.hypot(dx, dy);
+  if (d >= R || d < 1e-6) return null;
+  return [qx + dx / d * R, qy + dy / d * R];
+}
+function chocar(x, y, pies) {
+  const i = plantaEn(pies);
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    for (const m of muros) {
+      if (m.i !== i) continue;
+      const p = A.proyectar(x, y, m.x1, m.y1, m.x2, m.y2), r = empujar(x, y, p.qx, p.qy, RADIO + m.r);
+      if (r) [x, y] = r;
+    }
+    for (const o of [...casa().muebles, ...casa().escaleras]) {
+      if (A.plantaIdx(o.p) !== i) continue;
+      const esEsc = !o.tipo;
+      if (!esEsc && (o.al < 0.25 || o === llevando?.o)) continue;
+      let [u, v] = A.aLocal(o, x, y);
+      if (Math.abs(u) > o.an / 2 + RADIO || Math.abs(v) > o.fo / 2 + RADIO) continue;
+      if (esEsc) { // Por la escalera se sube; solo choca por los lados, donde ya está alta
+        const h = A.base(i) + Math.max(0, Math.min(1, (Math.max(-o.fo / 2, Math.min(o.fo / 2, v)) + o.fo / 2) / o.fo)) * plantas()[i].alto;
+        if (h <= pies + PASO) continue;
+      }
+      const qu = Math.max(-o.an / 2, Math.min(o.an / 2, u)), qv = Math.max(-o.fo / 2, Math.min(o.fo / 2, v));
+      if (qu === u && qv === v) { // Dentro: sale por el lado más cercano
+        const pu = o.an / 2 - Math.abs(u), pv = o.fo / 2 - Math.abs(v);
+        if (pu < pv) u = Math.sign(u || 1) * (o.an / 2 + RADIO); else v = Math.sign(v || 1) * (o.fo / 2 + RADIO);
+      } else {
+        const r = empujar(u, v, qu, qv, RADIO);
+        if (!r) continue;
+        [u, v] = r;
+      }
+      [x, y] = A.deLocal(o, u, v);
+    }
+  }
+  return [x, y];
+}
+
+/* ---------- Bucle ---------- */
+function paso() {
+  if (!corriendo) return;
+  requestAnimationFrame(paso);
+  const dt = Math.min(0.05, reloj.getDelta());
+  // Entrada: teclado o joystick
+  let fw = 0, st = 0;
+  if (teclas.has('w') || teclas.has('arrowup')) fw += 1;
+  if (teclas.has('s') || teclas.has('arrowdown')) fw -= 1;
+  if (teclas.has('d') || teclas.has('arrowright')) st += 1;
+  if (teclas.has('a') || teclas.has('arrowleft')) st -= 1;
+  if (joy.id != null) { st += joy.x; fw -= joy.y; }
+  const n = Math.hypot(fw, st);
+  if (n > 1) { fw /= n; st /= n; }
+  const vel = (teclas.has('shift') ? CORRER : VEL) * dt;
+  if (fw || st) {
+    const s = Math.sin(jug.yaw), c = Math.cos(jug.yaw);
+    const nx = jug.x + (-s * fw + c * st) * vel, ny = jug.z + (-c * fw - s * st) * vel;
+    [jug.x, jug.z] = chocar(nx, ny, jug.y);
+  }
+  // Gravedad y escalones
+  const sue = sueloEn(jug.x, jug.z, jug.y);
+  if (sue >= jug.y) { jug.y = sue; jug.vy = 0; }
+  else { jug.vy -= 9.8 * dt; jug.y = Math.max(sue, jug.y + jug.vy * dt); if (jug.y === sue) jug.vy = 0; }
+  cam.position.set(jug.x, jug.y + OJOS, jug.z);
+  cam.rotation.set(jug.pitch, jug.yaw, 0, 'YXZ');
+  if (llevando) llevar();
+  if (marco) marco.update();
+  const pl = plantas()[plantaEn(jug.y)];
+  if (ui.info.dataset.p !== pl.id) { ui.info.dataset.p = pl.id; ui.info.textContent = pl.nombre; }
+  ren.render(escena, cam);
+}
+
+/* ---------- Elegir y cambiar cosas ---------- */
+const rayo = new THREE.Raycaster();
+function apuntar(nx = 0, ny = 0) {
+  rayo.setFromCamera(new THREE.Vector2(nx, ny), cam);
+  rayo.far = 14;
+  for (const hit of rayo.intersectObjects(mundo.children, true)) {
+    let o = hit.object;
+    while (o && !o.userData.ref) o = o.parent;
+    if (o?.userData.ref) return { ...o.userData.ref, punto: hit.point };
+  }
+  return null;
+}
+function marcar(s) {
+  if (marco) { escena.remove(marco); marco.dispose?.(); marco = null; }
+  let objetivo = s && grupos.get(s.k + ':' + s.id);
+  if (s?.k === 'hueco') { const h = A.casa.huecos.find(x => x.id === s.id); objetivo = h && grupos.get('pared:' + h.pared); }
+  if (!objetivo) return;
+  marco = new THREE.BoxHelper(objetivo, 0x3b82f6);
+  escena.add(marco);
+}
+const ctx = {
+  sel: null,
+  alCambiar(que) {
+    if (que === 'cerrar' || que === 'borrado') { construirTodo(); cerrarPanel(); return; }
+    if (que === 'nuevo') construirTodo(); else reconstruir(ctx.sel);
+    elegido = ctx.sel; marcar(elegido); pintarPanel3d();
+  },
+};
+function elegir(s) {
+  if (!s) return;
+  ctx.sel = { k: s.k, id: s.id };
+  elegido = ctx.sel;
+  marcar(elegido);
+  pintarPanel3d();
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function pintarPanel3d() {
+  const p = ui.panel;
+  const puede = ['mueble', 'hueco', 'escalera'].includes(ctx.sel?.k);
+  const extra = `<div class="panel-btns">${puede ? '<button type="button" class="btn primario" data-llevar>✋ Mover con la vista</button>' : ''}
+    ${ctx.sel?.k === 'pared' ? '<button type="button" class="btn" data-poner="ventana">+ 🪟 Aquí</button><button type="button" class="btn" data-poner="puerta">+ 🚪 Aquí</button>' : ''}</div>`;
+  const html = A.panelHTML(ctx, extra);
+  if (!html) return cerrarPanel();
+  p.innerHTML = html; p.hidden = false;
+  A.enlazarPanel(p, ctx);
+  const ll = $('[data-llevar]', p);
+  if (ll) ll.onclick = () => empezarLlevar(ctx.sel);
+  for (const b of p.querySelectorAll('[data-poner]')) b.onclick = () => {
+    const w = A.casa.paredes.find(x => x.id === ctx.sel.id), pt = ctx.punto || cam.position;
+    A.antes();
+    const h = A.crearHueco(b.dataset.poner, pt.x, pt.z, w);
+    if (!h) return;
+    A.guardar(); ctx.sel = { k: 'hueco', id: h.id }; ctx.alCambiar('nuevo');
+  };
+  ui.ayuda.hidden = true;
+}
+function cerrarPanel() {
+  ctx.sel = null; elegido = null; marcar(null);
+  ui.panel.hidden = true; ui.panel.innerHTML = '';
+  ui.ayuda.hidden = A.TACTIL || !!document.pointerLockElement || !!llevando;
+}
+
+/* Llevar algo con la vista: va a donde miras */
+function empezarLlevar(s) {
+  const o = A.casa[{ mueble: 'muebles', hueco: 'huecos', escalera: 'escaleras' }[s.k]].find(x => x.id === s.id);
+  if (!o) return;
+  A.antes();
+  llevando = { k: s.k, o };
+  ui.panel.hidden = true; ui.llevar.hidden = false; ui.ayuda.hidden = true;
+  $('[data-giro="-15"]', ui.llevar).hidden = $('[data-giro="15"]', ui.llevar).hidden = s.k === 'hueco';
+  if (!A.TACTIL) ui.canvas.requestPointerLock?.()?.catch?.(() => {});
+}
+const plano = new THREE.Plane(), corte = new THREE.Vector3();
+function llevar() {
+  const { k, o } = llevando;
+  rayo.setFromCamera(new THREE.Vector2(0, 0), cam);
+  if (k === 'hueco') {
+    const w = A.paredDe(o), L = A.largo(w), i = A.plantaIdx(w.p);
+    const n = new THREE.Vector3(-(w.y2 - w.y1) / L, 0, (w.x2 - w.x1) / L);
+    plano.setFromNormalAndCoplanarPoint(n, new THREE.Vector3(w.x1, A.base(i), w.y1));
+    if (!rayo.ray.intersectPlane(plano, corte)) return;
+    const t = A.redondear(Math.max(o.an / 2, Math.min(L - o.an / 2, A.proyectar(corte.x, corte.z, w.x1, w.y1, w.x2, w.y2).tc * L)), 0.05);
+    if (t !== o.t) { o.t = t; construirPared(w); }
+    return;
+  }
+  const i = plantaEn(jug.y), b = A.base(i);
+  plano.set(new THREE.Vector3(0, 1, 0), -b);
+  let x, y;
+  if (rayo.ray.intersectPlane(plano, corte) && corte.distanceTo(cam.position) < 7) { x = corte.x; y = corte.z; }
+  else { x = jug.x - Math.sin(jug.yaw) * 2; y = jug.z - Math.cos(jug.yaw) * 2; }
+  // No atraviesa paredes: se queda delante de la primera que haya entre tú y donde miras
+  const dx = x - jug.x, dy = y - jug.z, d = Math.hypot(dx, dy);
+  if (d > 0.01) {
+    let tMin = 1;
+    for (const m of muros) {
+      if (m.i !== i) continue;
+      const ex = m.x2 - m.x1, ey = m.y2 - m.y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((m.x1 - jug.x) * ey - (m.y1 - jug.z) * ex) / den, u = ((m.x1 - jug.x) * dy - (m.y1 - jug.z) * dx) / den;
+      if (t > 0 && t < tMin && u >= -0.02 && u <= 1.02) tMin = t;
+    }
+    if (tMin < 1) {
+      const atras = Math.max(o.an, o.fo) / 2 + 0.12, s = Math.max(0.3, tMin * d - atras);
+      x = jug.x + dx / d * s; y = jug.z + dy / d * s;
+    }
+  }
+  o.x =A.redondear(x, 0.05); o.y = A.redondear(y, 0.05); o.p = plantas()[i].id;
+  const g = grupos.get(k + ':' + o.id);
+  if (g) g.position.set(o.x, b, o.y);
+}
+function girarLlevado(g) {
+  if (!llevando || llevando.k === 'hueco') return;
+  llevando.o.rot = ((llevando.o.rot + g) % 360 + 360) % 360;
+  const gr = grupos.get(llevando.k + ':' + llevando.o.id);
+  if (gr) gr.rotation.y = -llevando.o.rot * Math.PI / 180;
+}
+function soltarLlevado() {
+  if (!llevando) return;
+  const s = { k: llevando.k, id: llevando.o.id };
+  llevando = null; ui.llevar.hidden = true;
+  A.guardar(); construirTodo();
+  elegir(s);
+}
+
+/* ---------- Controles ---------- */
+function enlazar() {
+  const c = ui.canvas;
+  // PC: clic para capturar el ratón; con el ratón capturado, clic = elegir lo que miras
+  c.addEventListener('click', () => {
+    if (A.TACTIL) return;
+    if (!document.pointerLockElement) { if (ui.panel.hidden) c.requestPointerLock?.()?.catch?.(() => {}); return; }
+    if (llevando) return soltarLlevado();
+    const s = apuntar();
+    if (s) { ctx.punto = s.punto; elegir(s); }
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!corriendo) return;
+    ui.ayuda.hidden = A.TACTIL || !!document.pointerLockElement || !ui.panel.hidden || !!llevando;
+  });
+  document.addEventListener('mousemove', e => {
+    if (!corriendo || document.pointerLockElement !== c) return;
+    jug.yaw -= e.movementX * 0.0024; jug.pitch = Math.max(-1.45, Math.min(1.45, jug.pitch - e.movementY * 0.0024));
+  });
+  c.addEventListener('wheel', e => { if (llevando) { e.preventDefault(); girarLlevado(e.deltaY > 0 ? 15 : -15); } }, { passive: false });
+  addEventListener('keydown', e => {
+    if (!corriendo || e.target.matches?.('input')) return;
+    const k = e.key.toLowerCase();
+    teclas.add(k);
+    if (llevando && (k === 'q' || k === 'e')) girarLlevado(k === 'q' ? -15 : 15);
+    if (k === 'escape' && llevando) soltarLlevado();
+  });
+  addEventListener('keyup', e => teclas.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => teclas.clear());
+
+  // Móvil: joystick a la izquierda; arrastrar en el resto para mirar; tocar algo para elegirlo
+  const jb = ui.joy, pomo = $('.joy-pomo', jb);
+  jb.addEventListener('pointerdown', e => {
+    e.preventDefault(); try { jb.setPointerCapture(e.pointerId); } catch { }
+    const r = jb.getBoundingClientRect();
+    Object.assign(joy, { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2 });
+    moverJoy(e);
+  });
+  const moverJoy = e => {
+    if (e.pointerId !== joy.id) return;
+    let dx = e.clientX - joy.cx, dy = e.clientY - joy.cy;
+    const d = Math.hypot(dx, dy), max = 50;
+    if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+    joy.x = dx / max; joy.y = dy / max;
+    pomo.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  jb.addEventListener('pointermove', moverJoy);
+  const finJoy = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; pomo.style.transform = ''; };
+  jb.addEventListener('pointerup', finJoy); jb.addEventListener('pointercancel', finJoy);
+
+  c.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || mirar.id != null) return;
+    try { c.setPointerCapture(e.pointerId); } catch { }
+    Object.assign(mirar, { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), mov: 0 });
+  });
+  c.addEventListener('pointermove', e => {
+    if (e.pointerId !== mirar.id) return;
+    const dx = e.clientX - mirar.x, dy = e.clientY - mirar.y;
+    mirar.x = e.clientX; mirar.y = e.clientY; mirar.mov += Math.abs(dx) + Math.abs(dy);
+    jug.yaw -= dx * 0.005; jug.pitch = Math.max(-1.45, Math.min(1.45, jug.pitch - dy * 0.005));
+  });
+  const finMirar = e => {
+    if (e.pointerId !== mirar.id) return;
+    mirar.id = null;
+    if (mirar.mov < 10 && performance.now() - mirar.t < 350 && !llevando) {
+      const r = c.getBoundingClientRect();
+      const s = apuntar((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      if (s) { ctx.punto = s.punto; elegir(s); } else if (!ui.panel.hidden) cerrarPanel();
+    }
+  };
+  c.addEventListener('pointerup', finMirar); c.addEventListener('pointercancel', finMirar);
+
+  $('#salir3d').onclick = salir;
+  $('#soltar').onclick = soltarLlevado;
+  for (const b of ui.llevar.querySelectorAll('[data-giro]')) b.onclick = () => girarLlevado(Number(b.dataset.giro));
+  $('#mas3d').onclick = () => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    A.abrirCatalogo(tipo => {
+      const i = plantaEn(jug.y);
+      A.antes();
+      const m = A.crearMueble(tipo, jug.x - Math.sin(jug.yaw) * 1.8, jug.z - Math.cos(jug.yaw) * 1.8, plantas()[i].id, A.redondear(((-jug.yaw * 180 / Math.PI) % 360 + 540) % 360, 15) % 360);
+      A.guardar(); construirTodo(); cerrarPanel();
+      empezarLlevar({ k: 'mueble', id: m.id });
+    });
+  };
+  addEventListener('resize', ajustar);
+}
+function ajustar() {
+  if (!ren) return;
+  const w = innerWidth, h = innerHeight;
+  ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+}
+
+/* ---------- Entrar y salir ---------- */
+function crearUI() {
+  const d = document.createElement('div');
+  d.id = 'juego'; d.hidden = true;
+  d.innerHTML = `<canvas id="c3d"></canvas><div class="mira"></div>
+    <div class="hud-arriba"><button type="button" class="btn" id="salir3d">✕ Plano</button><span id="info3d"></span><button type="button" class="btn" id="mas3d">+ Mueble</button></div>
+    <div id="joy"><div class="joy-pomo"></div></div>
+    <div id="llevar" hidden><button type="button" class="btn" data-giro="-15">↺</button><button type="button" class="btn" id="soltar">✔ Soltar</button><button type="button" class="btn" data-giro="15">↻</button></div>
+    <div id="ayuda3d"><b>Haz clic para jugar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón</div>
+    <div id="panel3d" class="panel" hidden></div>`;
+  document.body.append(d);
+  ui = { raiz: d, canvas: $('#c3d', d), panel: $('#panel3d', d), llevar: $('#llevar', d), ayuda: $('#ayuda3d', d), joy: $('#joy', d), info: $('#info3d', d) };
+  ui.joy.hidden = !A.TACTIL;
+  ren = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true });
+  ren.setPixelRatio(Math.min(devicePixelRatio || 1, A.TACTIL ? 1.5 : 2));
+  escena = new THREE.Scene();
+  escena.background = new THREE.Color('#9fc6e8');
+  escena.fog = new THREE.Fog('#9fc6e8', 40, 160);
+  cam = new THREE.PerspectiveCamera(72, 1, 0.05, 300);
+  escena.add(new THREE.HemisphereLight('#ffffff', '#8a7d6b', 2.2));
+  const sol = new THREE.DirectionalLight('#fff6e8', 1.6);
+  sol.position.set(8, 20, 12); escena.add(sol);
+  escena.add(new THREE.AmbientLight('#ffffff', 0.5));
+  reloj = new THREE.Clock();
+  enlazar();
+}
+
+export function iniciar({ x, y, planta }) {
+  if (!ui) crearUI();
+  const i = Math.max(0, A.plantaIdx(planta));
+  Object.assign(jug, { x, z: y, yaw: 0, pitch: 0, vy: 0 });
+  jug.y = A.base(i);
+  jug.y = sueloEn(x, y, jug.y + 0.01);
+  ui.raiz.hidden = false; ui.panel.hidden = true; ui.llevar.hidden = true; llevando = null;
+  ui.ayuda.hidden = A.TACTIL;
+  document.getElementById('editor').inert = true;
+  ajustar();
+  construirTodo();
+  [jug.x, jug.z] = chocar(jug.x, jug.z, jug.y);
+  corriendo = true; reloj.getDelta();
+  requestAnimationFrame(paso);
+}
+function salir() {
+  if (llevando) soltarLlevado();
+  corriendo = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  cerrarPanel();
+  ui.raiz.hidden = true;
+  document.getElementById('editor').inert = false;
+  teclas.clear();
+  A.alSalir3D({ x: A.rr(jug.x), y: A.rr(jug.z), planta: plantas()[plantaEn(jug.y)].id });
+}
+window.Juego = { iniciar, salir, _paso: paso, _jug: jug };
