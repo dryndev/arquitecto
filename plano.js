@@ -842,9 +842,66 @@ function abrirCatalogo(alElegir) {
     if (b) { cerrarHoja(); alElegir(b.dataset.tipo); }
   });
 }
+/* ---------- Configuraciones guardadas (cada una con su nombre; en este móvil) ---------- */
+const leerGuardados = () => { try { const g = JSON.parse(localStorage.getItem('arq.guardados')); return Array.isArray(g) ? g : []; } catch { return []; } };
+function escribirGuardados(g) {
+  try { localStorage.setItem('arq.guardados', JSON.stringify(g)); return true; } catch { toast('No queda sitio para guardar más'); return false; }
+}
+let actualId = (() => { try { return localStorage.getItem('arq.actual'); } catch { return null; } })();
+function ponerActual(id) { actualId = id; try { if (id) localStorage.setItem('arq.actual', id); else localStorage.removeItem('arq.actual'); } catch { } }
+const nombreActual = () => leerGuardados().find(x => x.id === actualId)?.nombre || null;
+const fechaGuardado = iso => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function abrirGuardados() {
+  const g = leerGuardados(), act = g.find(x => x.id === actualId);
+  hoja(`<div class="hoja-cab"><h2>Mis configuraciones</h2><button type="button" class="btn icono" data-cerrar aria-label="Cerrar">✕</button></div>
+    ${act ? `<button type="button" class="btn primario ancho" data-g="guardar">💾 Guardar cambios en «${esc(act.nombre)}»</button>` : ''}
+    <form id="g-nueva" class="g-nueva" autocomplete="off"><input name="nombre" maxlength="40" placeholder="Nombre, p. ej. Salón con sofá nuevo" required>
+      <button type="submit" class="btn ${act ? '' : 'primario'}">💾 Guardar como nueva</button></form>
+    ${g.length ? `<div class="g-lista">${g.map(x => `<div class="g-fila ${x.id === actualId ? 'on' : ''}">
+      <div class="g-txt"><b>${esc(x.nombre)}</b><small>${fechaGuardado(x.fecha)}${x.id === actualId ? ' · abierta' : ''}</small></div>
+      <button type="button" class="btn" data-g="cargar" data-id="${x.id}">Cargar</button>
+      <button type="button" class="btn icono" data-g="renombrar" data-id="${x.id}" aria-label="Cambiar el nombre">✎</button>
+      <button type="button" class="btn icono peligro" data-g="borrar" data-id="${x.id}" aria-label="Borrar">🗑</button></div>`).join('')}</div>`
+      : '<p class="vacio">Aún no has guardado ninguna.</p>'}`, e => {
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const lista = leerGuardados(), x = lista.find(y => y.id === b.dataset.id), a = b.dataset.g;
+    if (a === 'guardar') {
+      const y = lista.find(z => z.id === actualId);
+      if (!y) return;
+      y.casa = JSON.parse(JSON.stringify(casa)); y.fecha = new Date().toISOString();
+      if (escribirGuardados(lista)) { toast(`Guardado en «${y.nombre}»`); abrirGuardados(); }
+    } else if (a === 'cargar' && x) {
+      if (!confirm(`¿Cargar «${x.nombre}»? Lo que tienes ahora se cambia (con ↶ lo recuperas).`)) return;
+      antes();
+      casa = JSON.parse(JSON.stringify(x.casa)); for (const k of Object.values(LISTA)) casa[k] ||= [];
+      plantaId = casa.plantas[0].id; sel = null; ponerActual(x.id);
+      guardar(); cerrarHoja(); pintarTodo(); encuadrar(); toast(`«${x.nombre}» cargada`);
+    } else if (a === 'renombrar' && x) {
+      const n = prompt('Nuevo nombre', x.nombre)?.trim();
+      if (!n) return;
+      x.nombre = n.slice(0, 40);
+      if (escribirGuardados(lista)) abrirGuardados();
+    } else if (a === 'borrar' && x) {
+      if (!confirm(`¿Borrar «${x.nombre}»? No se puede deshacer.`)) return;
+      if (escribirGuardados(lista.filter(y => y !== x))) { if (x.id === actualId) ponerActual(null); abrirGuardados(); }
+    }
+  });
+  $('#g-nueva').onsubmit = ev => {
+    ev.preventDefault();
+    const nombre = ev.target.nombre.value.trim().slice(0, 40);
+    if (!nombre) return;
+    const lista = leerGuardados(), y = { id: uid(), nombre, fecha: new Date().toISOString(), casa: JSON.parse(JSON.stringify(casa)) };
+    lista.unshift(y);
+    if (escribirGuardados(lista)) { ponerActual(y.id); toast(`Guardada como «${nombre}»`); abrirGuardados(); }
+  };
+}
+
 $('#menu').onclick = () => {
   const pl = casa.plantas[plantaIdx(plantaId)];
+  const nom = nombreActual();
   hoja(`<div class="hoja-cab"><h2>Arquitecto</h2><button type="button" class="btn icono" data-cerrar aria-label="Cerrar">✕</button></div>
+    <button type="button" class="btn ancho g-abrir" data-m="guardados"><span>📁 Mis configuraciones</span>${nom ? `<small>Abierta: ${esc(nom)}</small>` : ''}</button>
     <h3 class="sec">${esc(pl.nombre)}</h3>
     <div class="campos">
       <label class="campo ancho"><span>Nombre de la planta</span><input id="m-nombre" value="${esc(pl.nombre)}" maxlength="30"></label>
@@ -862,6 +919,7 @@ $('#menu').onclick = () => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
     const m = b.dataset.m;
+    if (m === 'guardados') return abrirGuardados();
     if (m === 'borrar-planta') {
       if (!confirm(`¿Borrar «${pl.nombre}» con todo lo que tiene?`)) return;
       antes();
@@ -879,6 +937,7 @@ $('#menu').onclick = () => {
       if (!confirm(m === 'vacio' ? '¿Borrar todo el plano y empezar de cero?' : m === 'micasa' ? '¿Volver al plano de tu casa tal como venía?' : '¿Cambiar tu plano por la casa de ejemplo?')) return;
       antes();
       if (m === 'vacio') casa = casaVacia(); else if (m === 'micasa') casa = miCasa(); else ejemplo();
+      ponerActual(null);
       plantaId = casa.plantas[0].id;
       setTimeout(encuadrar);
     }
@@ -891,7 +950,7 @@ $('#menu').onclick = () => {
       const c = JSON.parse(await e.target.files[0].text());
       if (!Array.isArray(c.plantas) || !c.plantas.length) throw 0;
       antes(); for (const k of Object.values(LISTA)) c[k] ||= [];
-      casa = c; plantaId = casa.plantas[0].id; sel = null; guardar(); cerrarHoja(); pintarTodo(); encuadrar(); toast('Plano abierto');
+      casa = c; plantaId = casa.plantas[0].id; sel = null; ponerActual(null); guardar(); cerrarHoja(); pintarTodo(); encuadrar(); toast('Plano abierto');
     } catch { toast('Ese archivo no es un plano de Arquitecto'); }
   };
 };

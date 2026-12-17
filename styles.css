@@ -141,6 +141,19 @@ h2, h3 { margin: 0; }
 }
 .catalogo button span { font-size: 28px; line-height: 1; }
 .menu-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* v9: configuraciones guardadas */
+.g-abrir { flex-direction: column; gap: 0; min-height: 48px; font-weight: 700; }
+.g-abrir small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.hoja { grid-template-columns: minmax(0, 1fr); }
+.g-nueva { display: flex; flex-wrap: wrap; gap: 8px; }
+.g-nueva .btn { flex: 1 0 auto; }
+.g-nueva input { flex: 1 1 200px; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; min-height: 40px; padding: 0 10px; font-size: 16px; color: var(--text); }
+.g-lista { display: grid; gap: 6px; }
+.g-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 8px 12px; }
+.g-fila.on { border-color: var(--accent); background: var(--accent-soft); }
+.g-txt { display: grid; min-width: 0; }
+.g-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-txt small { color: var(--muted); font-size: 12px; }
 
 #toast {
   position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 80;
