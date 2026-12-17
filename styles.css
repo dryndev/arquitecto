@@ -187,6 +187,16 @@ h2, h3 { margin: 0; }
 #ayuda3d[hidden] { display: none; }
 #ayuda3d b { display: block; font-size: 17px; margin-bottom: 4px; }
 #juego .panel { bottom: calc(12px + env(safe-area-inset-bottom)); }
+/* v8: modo juego */
+.hud-izq { display: flex; gap: 6px; }
+#juego.modo-juego #deshacer3d, #juego.modo-juego #rehacer3d, #juego.modo-juego #mas3d { display: none; }
+#acciones-juego { display: none; position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); gap: 14px; align-items: flex-end; }
+#juego.modo-juego.tactil #acciones-juego { display: flex; }
+.btn.redondo { width: 68px; height: 68px; border-radius: 50%; font-size: 28px; background: rgba(20, 24, 32, .55); color: #fff; border: 2px solid rgba(255,255,255,.35); }
+#saltar3d { width: 80px; height: 80px; }
+#pista3d { position: absolute; left: 50%; top: 50%; transform: translate(-50%, 22px); background: rgba(20, 24, 32, .75); color: #fff; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; pointer-events: none; }
+#pista3d[hidden] { display: none; }
+@media (max-width: 480px) { #info3d { display: none; } .hud-arriba .btn { padding: 0 10px; } }
 
 /* v3: en pantallas estrechas (o con la letra grande del móvil) los botones no se salen */
 @media (max-width: 480px) {
