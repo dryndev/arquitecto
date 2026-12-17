@@ -227,3 +227,7 @@ h2, h3 { margin: 0; }
 #bloqueo.on { background: var(--accent-soft); border-color: var(--accent); }
 body.bloqueada .herramientas button:not([data-h="mover"]) { opacity: .35; }
 body.bloqueada #plano { cursor: grab; }
+
+/* v12: ajustes del 3D (campo de visión) */
+#caja-ajustes input[type=range] { width: 100%; accent-color: var(--accent); min-height: 32px; }
+#caja-ajustes .campo span { font-size: 14px; color: var(--text2); }

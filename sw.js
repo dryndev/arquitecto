@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el móvil para que abra sin conexión (también el motor 3D).
 // Cada vez que se cambie algún archivo de la app, hay que subir el número de VERSION.
-const VERSION = 'arquitecto-v11';
+const VERSION = 'arquitecto-v12';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'mi-casa.js', 'plano.js', 'tres.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const TRES = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 

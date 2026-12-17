@@ -784,6 +784,14 @@ function enlazar() {
 
   $('#salir3d').onclick = salir;
   $('#editar3d').onclick = editarApuntado;
+  const caja = $('#caja-ajustes'), fov = $('#fov');
+  $('#ajustes3d').onclick = () => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    cerrarPanel(); fov.value = cam.fov; $('#fov-valor').textContent = `${cam.fov}°`;
+    caja.hidden = !caja.hidden; ui.ayuda.hidden = true;
+  };
+  $('#cerrar-ajustes').onclick = () => { caja.hidden = true; };
+  fov.oninput = () => ponerFov(Number(fov.value));
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('mousedown', e => { if (e.button === 2 && document.pointerLockElement && !llevando) editarApuntado(); });
   $('#saltar3d').onpointerdown = ev => { ev.preventDefault(); saltar(); };
@@ -803,6 +811,13 @@ function enlazar() {
   };
   addEventListener('resize', ajustar);
 }
+/* Campo de visión (FOV), en grados: se guarda en este dispositivo */
+function leerFov() { try { const v = Number(localStorage.getItem('arq.fov')); return v >= 50 && v <= 110 ? v : 72; } catch { return 72; } }
+function ponerFov(v) {
+  cam.fov = v; cam.updateProjectionMatrix();
+  $('#fov-valor').textContent = `${v}°`;
+  try { localStorage.setItem('arq.fov', String(v)); } catch { }
+}
 function ajustar() {
   if (!ren) return;
   const w = innerWidth, h = innerHeight;
@@ -814,9 +829,11 @@ function crearUI() {
   const d = document.createElement('div');
   d.id = 'juego'; d.hidden = true;
   d.innerHTML = `<canvas id="c3d"></canvas><div class="mira"></div>
-    <div class="hud-arriba"><span class="hud-izq"><button type="button" class="btn" id="salir3d">✕ Plano</button></span><span id="info3d"></span><span class="hud-der"><button type="button" class="btn icono" id="deshacer3d" aria-label="Deshacer">↶</button><button type="button" class="btn icono" id="rehacer3d" aria-label="Rehacer">↷</button><button type="button" class="btn" id="mas3d">+ Mueble</button></span></div>
+    <div class="hud-arriba"><span class="hud-izq"><button type="button" class="btn" id="salir3d">✕ Plano</button></span><span id="info3d"></span><span class="hud-der"><button type="button" class="btn icono" id="ajustes3d" aria-label="Ajustes">⚙️</button><button type="button" class="btn icono" id="deshacer3d" aria-label="Deshacer">↶</button><button type="button" class="btn icono" id="rehacer3d" aria-label="Rehacer">↷</button><button type="button" class="btn" id="mas3d">+ Mueble</button></span></div>
     <div id="joy"><div class="joy-pomo"></div></div>
     <div id="pista3d" hidden></div>
+    <div id="caja-ajustes" class="panel" hidden><div class="panel-cab"><b>⚙️ Ajustes</b><button type="button" class="btn icono" id="cerrar-ajustes" aria-label="Cerrar">✕</button></div>
+      <label class="campo ancho"><span>Campo de visión: <b id="fov-valor"></b></span><input type="range" id="fov" min="50" max="110" step="1"></label></div>
     <div id="acciones-juego"><button type="button" class="btn redondo" id="editar3d" aria-label="Editar lo que apuntas">✏️</button><button type="button" class="btn redondo" id="saltar3d" aria-label="Saltar">⤒</button></div>
     <div id="llevar" hidden><button type="button" class="btn" data-giro="-15">↺</button><button type="button" class="btn" id="soltar">✔ Soltar</button><button type="button" class="btn" data-giro="15">↻</button></div>
     <div id="ayuda3d"><b>Haz clic para jugar</b>WASD o flechas: andar · Mayús: correr · Ratón: mirar<br>Clic: elegir lo que miras · Esc: soltar el ratón</div>
@@ -839,7 +856,7 @@ function crearUI() {
   const cielo = new THREE.CanvasTexture(cv); cielo.colorSpace = THREE.SRGBColorSpace;
   escena.background = cielo;
   escena.fog = new THREE.Fog('#dbe9f4', 45, 170);
-  cam = new THREE.PerspectiveCamera(72, 1, 0.05, 300);
+  cam = new THREE.PerspectiveCamera(leerFov(), 1, 0.05, 300);
   escena.add(new THREE.HemisphereLight('#eef4ff', '#9c8b74', 1.5));
   sol = new THREE.DirectionalLight('#fff1dc', 2.4);
   sol.castShadow = true;
