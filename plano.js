@@ -934,13 +934,14 @@ casa = cargar();
 const nuevo = !casa;
 if (nuevo) casa = window.MI_CASA ? miCasa() : ejemplo();
 plantaId = casa.plantas[0].id;
-// v4: tus escaleras son en U. Si no las has movido, se ponen como en tu casa.
-if (window.MI_CASA) {
-  const viejas = { e10: [1.6, 1.1], e31: [2.51, 1.1] };
-  for (const e of casa.escaleras) {
-    const n = window.MI_CASA.escaleras.find(x => x.id === e.id), v = viejas[e.id];
-    if (n && v && !e.forma && e.x === v[0] && e.y === v[1]) { Object.assign(e, n); guardar(); }
-  }
+// v6: tu casa con las medidas exactas de los planos. Si es tu casa (no la de ejemplo ni una vacía), se cambian
+// paredes, puertas, ventanas, habitaciones y escaleras, y se quedan los muebles que hayas puesto.
+if (window.MI_CASA && (window.MI_CASA.medidas || 0) > (casa.medidas || 0) && casa.plantas.some(p => p.id === 'p11')) {
+  const muebles = casa.muebles;
+  casa = miCasa();
+  casa.muebles = muebles.filter(m => casa.plantas.some(p => p.id === m.p));
+  plantaId = casa.plantas[0].id;
+  guardar();
 }
 leerColores();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { leerColores(); dibujar(); });
