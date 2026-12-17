@@ -31,6 +31,7 @@ function filasLocales() {
   });
   fila('arq_ajustes', { id: 'actual', valor: actualId || '' });
   fila('arq_ajustes', { id: 'bloqueo', valor: bloqueado ? '1' : '0' });
+  fila('arq_ajustes', { id: 'paleta', valor: JSON.stringify(leerPaleta()) });
   return f;
 }
 const claveP = (t, id) => t + '|' + id;
@@ -94,6 +95,10 @@ function aplicarFilas(filas) {
     .filter(x => x.g?.casa).sort((a, b) => a.orden - b.orden).map(x => x.g);
   try { if (lista.length) localStorage.setItem('arq.guardados', JSON.stringify(lista)); else localStorage.removeItem('arq.guardados'); } catch { }
   if (filas.arq_ajustes.actual) ponerActual(vals('arq_ajustes', 'actual').valor || null);
+  if (filas.arq_ajustes.paleta) {
+    const p = json(vals('arq_ajustes', 'paleta').valor, null);
+    if (Array.isArray(p)) try { localStorage.setItem('arq.paleta', JSON.stringify(p)); } catch { }
+  }
   if (filas.arq_ajustes.bloqueo) {
     const b = vals('arq_ajustes', 'bloqueo').valor === '1';
     if (b !== bloqueado) { bloqueado = b; try { localStorage.setItem('arq.bloqueo', b ? '1' : '0'); } catch { } if (b && sel && esEstructura(sel.k)) sel = null; pintarBloqueo(); }

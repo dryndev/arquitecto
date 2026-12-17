@@ -243,3 +243,10 @@ body.bloqueada #plano { cursor: grab; }
 /* v12: ajustes del 3D (campo de visión) */
 #caja-ajustes input[type=range] { width: 100%; accent-color: var(--accent); min-height: 32px; }
 #caja-ajustes .campo span { font-size: 14px; color: var(--text2); }
+
+/* Mis colores */
+.muestras { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muestra { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.muestra.on { box-shadow: 0 0 0 2px var(--accent); }
+.muestra-mas { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.campo input[type=color].activo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

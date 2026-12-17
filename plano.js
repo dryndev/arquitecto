@@ -824,6 +824,8 @@ function panelHTML(ctx, extra = '') {
       + campoNum('an', 'Ancho', o.an) + campoNum('fo', 'Largo', o.fo);
     botones = giros + (o.forma === 'u' ? '<button type="button" class="btn" data-a="giro-u">⇄ Girar al otro lado</button>' : '');
   }
+  const kc = cuerpo.lastIndexOf('type="color"');
+  if (kc >= 0) { const e = cuerpo.indexOf('</label>', kc) + 8; cuerpo = cuerpo.slice(0, e) + filaPaleta() + cuerpo.slice(e); }
   return `<div class="panel-cab"><b>${t}</b><button type="button" class="btn icono" data-a="cerrar" aria-label="Cerrar">✕</button></div>
     ${extra}<div class="campos">${cuerpo}</div>
     <div class="panel-btns">${botones}${fija ? '' : '<button type="button" class="btn peligro" data-a="borrar">🗑 Borrar</button>'}</div>`;
@@ -859,6 +861,7 @@ function enlazarPanel(cont, ctx) {
     if (inp.type === 'color') inp.oninput = aplicar; else inp.onchange = aplicar;
     inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
   }
+  enlazarPaleta(cont);
   cont.onclick = e => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -905,6 +908,41 @@ function enlazarPanel(cont, ctx) {
 }
 function puntosEnPlanta(p, x, y) { const antes = plantaId; plantaId = p; const r = puntosEn(x, y); plantaId = antes; return r; }
 
+/* Mis colores: los que guardas para usarlos en otras paredes, suelos o muebles (van a tu hoja con lo demás) */
+const leerPaleta = () => { try { const v = JSON.parse(localStorage.getItem('arq.paleta')); return Array.isArray(v) ? v.filter(c => /^#[0-9a-f]{6}$/.test(c)) : []; } catch { return []; } };
+function escribirPaleta(p) { try { localStorage.setItem('arq.paleta', JSON.stringify(p)); } catch { } window.cambioLocal?.(); }
+let colorActivo = null;   // el campo de color al que van los colores guardados (el último que has tocado)
+const muestrasHTML = () => leerPaleta().map(c => `<button type="button" class="muestra" data-muestra="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')
+  + '<button type="button" class="btn muestra-mas" data-paleta>+ Guardar</button>';
+const filaPaleta = () => `<div class="campo ancho paleta"><span>Mis colores</span><div class="muestras">${muestrasHTML()}</div></div>`;
+function enlazarPaleta(cont) {
+  const inps = $$('input[type=color]', cont), fila = $('.paleta', cont);
+  if (!inps.length || !fila) return;
+  const clave = i => i.dataset.c || i.id;
+  const activo = () => inps.find(i => clave(i) === colorActivo) || inps[0];
+  const pintar = () => {
+    const a = activo(), v = a.value.toLowerCase();
+    for (const i of inps) i.classList.toggle('activo', inps.length > 1 && i === a);
+    for (const b of $$('[data-muestra]', fila)) b.classList.toggle('on', b.dataset.muestra === v);
+    $('[data-paleta]', fila).textContent = leerPaleta().includes(v) ? '✕ Quitar' : '+ Guardar';
+  };
+  for (const i of inps) for (const ev of ['focus', 'click', 'input']) i.addEventListener(ev, () => { colorActivo = clave(i); pintar(); });
+  fila.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    e.stopPropagation();
+    const a = activo();
+    if (b.dataset.muestra) {
+      a.value = b.dataset.muestra;
+      for (const ev of ['input', 'change']) a.dispatchEvent(new Event(ev, { bubbles: true }));
+      return;
+    }
+    const v = a.value.toLowerCase(), p = leerPaleta();
+    escribirPaleta(p.includes(v) ? p.filter(c => c !== v) : [...p, v].slice(-30));
+    $('.muestras', fila).innerHTML = muestrasHTML(); pintar();
+  });
+  pintar();
+}
 const ctxEditor = { get sel() { return sel; }, set sel(v) { sel = v; }, alCambiar: () => { pintarPanel(); dibujar(); } };
 function pintarPanel() {
   const p = $('#panel'), html = panelHTML(ctxEditor);
@@ -1073,6 +1111,7 @@ $('#menu').onclick = () => {
     <div class="campos">
       <label class="campo"><span>Paredes de dentro</span><input id="m-interior" type="color" value="${casa.colorInterior || PARED_POR_DEFECTO}"></label>
       <label class="campo"><span>Fachada</span><input id="m-fachada" type="color" value="${casa.fachada || PARED_POR_DEFECTO}"></label>
+      ${filaPaleta()}
     </div>
     <p class="nota-menu">Cada habitación puede tener sus colores: tócala en el plano.</p>
     ${window.bloqueSync ? bloqueSync() : ''}`, e => {
@@ -1106,6 +1145,7 @@ $('#menu').onclick = () => {
   window.enlazarSync?.();
   $('#m-interior').onchange = e => { antes(); casa.colorInterior = e.target.value; guardar(); };
   $('#m-fachada').onchange = e => { antes(); casa.fachada = e.target.value; guardar(); };
+  enlazarPaleta($('#m-fachada').closest('.campos'));
   $('#m-nombre').onchange = e => { antes(); pl.nombre = e.target.value.trim() || pl.nombre; guardar(); pintarPlantas(); };
   $('#m-alto').onchange = e => { const v = leerNum(e.target.value); if (v && v >= 1.8 && v <= 8) { antes(); pl.alto = v; guardar(); } else toast('Entre 1,8 y 8 m'); };
   $('#m-importar').onchange = async e => {
