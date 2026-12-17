@@ -187,11 +187,34 @@ function construirPared(w) {
     tramo(a, c, Math.min(alto, h.base + h.al), alto, refH);
     if (h.tipo === 'ventana') {
       tramo(a, c, 0, h.base, refH);
-      pieza(G, CAJA, a - 0.03, h.base - 0.03, -g / 2 - 0.04, c + 0.03, h.base, g / 2 + 0.04, MARCO(), refH);
-      const top = Math.min(alto, h.base + h.al);
-      for (const [x0, x1] of [[a, a + 0.05], [c - 0.05, c], [(a + c) / 2 - 0.025, (a + c) / 2 + 0.025]]) pieza(G, CAJA, x0, h.base, -0.03, x1, top, 0.03, MARCO(), refH);
-      pieza(G, CAJA, a, top - 0.05, -0.03, c, top, 0.03, MARCO(), refH);
-      pieza(G, CAJA, a, h.base, -0.008, c, top, 0.008, CRISTAL(), refH);
+      const top = Math.min(alto, h.base + h.al), es = A.estiloDe(h), py = A.poyeteDe(h), b0 = h.base;
+      // Poyete: una losa de piedra que sobresale 5 cm de la pared por dentro, por fuera o por los dos lados
+      if (py !== 'no' && b0 > 0.05) {
+        const PIEDRA = mat('#e4ded3', { roughness: 0.45 }), ld = A.ladoDentro(h);
+        const z0 = py === 'ambos' ? -g / 2 - 0.05 : (py === 'dentro') === (ld > 0) ? 0 : -g / 2 - 0.05;
+        const z1 = py === 'ambos' ? g / 2 + 0.05 : (py === 'dentro') === (ld > 0) ? g / 2 + 0.05 : 0;
+        pieza(G, CAJA, a - 0.03, b0 - 0.03, z0, c + 0.03, b0, z1, PIEDRA, refH);
+      }
+      // Carpintería según el tipo
+      const fm = es === 'fija' ? 0.035 : 0.05, med = (a + c) / 2;
+      const marcoV = (P, x0, x1, z, grosor = 0.03) => {
+        for (const [u0, u1] of [[x0, x0 + fm], [x1 - fm, x1]]) pieza(P, CAJA, u0, b0, z - grosor, u1, top, z + grosor, MARCO(), refH);
+        pieza(P, CAJA, x0, b0, z - grosor, x1, b0 + fm, z + grosor, MARCO(), refH);
+        pieza(P, CAJA, x0, top - fm, z - grosor, x1, top, z + grosor, MARCO(), refH);
+        pieza(P, CAJA, x0 + fm, b0 + fm, z - 0.006, x1 - fm, top - fm, z + 0.006, CRISTAL(), refH);
+      };
+      const MANILLA = mat('#c8c8c8', { metalness: 0.6, roughness: 0.3 }), ym = (b0 + top) / 2;
+      if (es === 'corredera') {
+        marcoV(G, a, med + 0.03, -0.022, 0.018); marcoV(G, med - 0.03, c, 0.022, 0.018);
+        for (const s of [-1, 1]) pieza(G, CAJA, med - 0.012, ym - 0.06, s * 0.045, med + 0.012, ym + 0.06, s * 0.05, MANILLA, refH);
+      } else {
+        marcoV(G, a, c, 0);
+        if (es === 'dos') {
+          pieza(G, CAJA, med - 0.025, b0, -0.03, med + 0.025, top, 0.03, MARCO(), refH);
+          for (const s of [-1, 1]) pieza(G, CAJA, med - 0.01, ym - 0.07, s * 0.03, med + 0.01, ym + 0.07, s * 0.045, MANILLA, refH);
+        }
+        if (es === 'una') for (const s of [-1, 1]) pieza(G, CAJA, c - fm - 0.03, ym - 0.07, s * 0.03, c - fm - 0.01, ym + 0.07, s * 0.045, MANILLA, refH);
+      }
       solido.push([x, c]);
     } else {
       solido.push([x, a]);

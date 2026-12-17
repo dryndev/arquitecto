@@ -74,6 +74,22 @@ const paredDe = h => casa.paredes.find(w => w.id === h.pared);
 /** Ancho de cada marco (a cada lado) de un hueco: el ancho del hueco lo incluye; la hoja es lo que queda en medio */
 const marcoDe = h => h.marco ?? 0.04;
 const plantaDe = (k, o) => k === 'hueco' ? paredDe(o)?.p : o.p;
+/** Ventanas: cómo es (estilo) y dónde tiene el poyete. Sin elegir: de dos hojas y con poyete a los dos lados */
+const ESTILOS_V = { una: 'Una hoja', dos: 'Dos hojas', corredera: 'Corredera', fija: 'Fija' };
+const POYETES = { no: 'Sin poyete', dentro: 'Por dentro', fuera: 'Por fuera', ambos: 'Los dos lados' };
+const estiloDe = h => ESTILOS_V[h.estilo] ? h.estilo : 'dos';
+const poyeteDe = h => POYETES[h.poyete] ? h.poyete : 'ambos';
+/** Hacia qué lado de la pared queda la casa (1: el de la normal (-uy, ux); -1: el otro), mirando qué habitación hay a cada lado */
+function ladoDentro(h) {
+  const w = paredDe(h);
+  if (!w) return 1;
+  const { ux, uy, cx: x, cy: y } = huecoPos(h, w), d = w.g / 2 + 0.25;
+  const ss = casa.salas.filter(s => s.p === w.p && !s.exterior && !s.piscina);
+  const en = (px, py) => ss.some(s => dentro(px, py, s.pts));
+  const mas = en(x - uy * d, y + ux * d), menos = en(x + uy * d, y - ux * d);
+  const l = mas && !menos ? 1 : menos && !mas ? -1 : 1;
+  return h.poyInv ? -l : l;
+}
 
 function casaVacia() { const p = uid(); return { v: 1, plantas: [{ id: p, nombre: 'Planta baja', alto: 2.6 }], paredes: [], huecos: [], salas: [], muebles: [], escaleras: [] }; }
 function cargar() {
@@ -355,6 +371,12 @@ function dibujarHueco(h, w) {
   if (h.tipo === 'ventana') {
     poligono(quadPared(w, ...a, ...b, w.g * 0.6)); cx.fillStyle = colores.cristal; cx.fill(); cx.stroke();
     linea(...a, ...b);
+    const es = estiloDe(h), py = poyeteDe(h), nx = -uy, ny = ux;
+    if (es === 'dos') { const m = w.g * 0.3; linea(hx - nx * m, hy - ny * m, hx + nx * m, hy + ny * m); }
+    if (py !== 'no') {
+      const ld = ladoDentro(h), lados = py === 'ambos' ? [1, -1] : [py === 'dentro' ? ld : -ld], o = w.g / 2 + 0.05;
+      for (const s of lados) linea(a[0] - ux * 0.03 + nx * o * s, a[1] - uy * 0.03 + ny * o * s, b[0] + ux * 0.03 + nx * o * s, b[1] + uy * 0.03 + ny * o * s);
+    }
   } else if (h.tipo === 'corredera') {
     // Dos hojas de cristal, una delante de la otra
     const m = [hx, hy], nx = -uy * w.g * 0.18, ny = ux * w.g * 0.18;
@@ -712,7 +734,10 @@ function panelHTML(ctx, extra = '') {
     t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}${o.tipo === 'puerta' ? ` · hoja ${num((o.an - 2 * marcoDe(o)) * 100)} cm` : ''}`;
     cuerpo = `<div class="segmentos">${Object.entries(HUECOS).map(([k, d]) => `<button type="button" class="${o.tipo === k ? 'on' : ''}" data-tipo="${k}">${d.e} ${d.c || d.n.split(' ')[0]}</button>`).join('')}</div>`
       + campoNum('an', 'Ancho con marcos', o.an) + campoNum('al', 'Alto', o.al) + (o.tipo === 'ventana' ? campoNum('base', 'Desde el suelo', o.base) : '')
-      + (o.tipo === 'puerta' ? campoNum('marco', 'Cada marco', marcoDe(o) * 100, 'cm') : '');
+      + (o.tipo === 'puerta' ? campoNum('marco', 'Cada marco', marcoDe(o) * 100, 'cm') : '')
+      + (o.tipo === 'ventana' ? `<div class="campo ancho"><span>Tipo</span><div class="segmentos">${Object.entries(ESTILOS_V).map(([k, n]) => `<button type="button" class="${estiloDe(o) === k ? 'on' : ''}" data-estilo="${k}">${n}</button>`).join('')}</div></div>
+        <div class="campo ancho"><span>Poyete</span><div class="segmentos">${Object.entries(POYETES).map(([k, n]) => `<button type="button" class="${poyeteDe(o) === k ? 'on' : ''}" data-poyete="${k}">${n}</button>`).join('')}</div></div>` : '');
+    if (o.tipo === 'ventana' && (poyeteDe(o) === 'dentro' || poyeteDe(o) === 'fuera')) botones = '<button type="button" class="btn" data-a="poyete-lado">⇄ Poyete al otro lado</button>';
     if (o.tipo === 'puerta') botones = '<button type="button" class="btn" data-a="sentido">⇄ Cambiar sentido</button>';
   } else if (s.k === 'sala') {
     t = `⬛ ${esc(o.nombre)} · ${num(area(o.pts))} m²`;
@@ -775,6 +800,8 @@ function enlazarPanel(cont, ctx) {
     const x = o();
     if (b.dataset.giro) return cambio(y => { y.rot = ((y.rot + Number(b.dataset.giro)) % 360 + 360) % 360; });
     if (b.dataset.forma) return cambio(y => { y.forma = b.dataset.forma; if (y.forma === 'u') y.giro ||= -1; });
+    if (b.dataset.estilo) return cambio(y => { y.estilo = b.dataset.estilo; });
+    if (b.dataset.poyete) return cambio(y => { y.poyete = b.dataset.poyete; });
     if (b.dataset.tipo) return cambio(y => {
       const D = HUECOS[b.dataset.tipo];
       y.tipo = b.dataset.tipo; y.al = D.al; y.base = D.base;
@@ -789,6 +816,7 @@ function enlazarPanel(cont, ctx) {
       borrar('sala', x.id); ctx.sel = null; guardar(); return ctx.alCambiar('borrado');
     }
     if (a === 'giro-u') return cambio(y => { y.giro = -(y.giro || -1); });
+    if (a === 'poyete-lado') return cambio(y => { y.poyInv = !y.poyInv; });
     if (a === 'sentido') return cambio(y => { if (!y.inv) y.inv = true; else { y.inv = false; y.lado = -y.lado; } });
     if (a === 'canguro') return cambio(y => { y.abierta = !y.abierta; });
     if (a === 'canguro-girar') return cambio(y => { const ab = abajoDe(y); y.abajo = { ...ab, r: ((ab.r || 0) + 90) % 360 }; });
@@ -1051,7 +1079,7 @@ function alSalir3D({ x, y, planta }) {
   window.programarSync?.(500);
 }
 window.ARQ = {
-  get casa() { return casa; }, abajoDe, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, abajoDe, estiloDe, poyeteDe, ladoDentro, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
