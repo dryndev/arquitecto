@@ -6,7 +6,7 @@ const A = window.ARQ;
 const $ = (s, r = document) => r.querySelector(s);
 const OJOS = 1.62, RADIO = 0.25, PASO = 0.45, VEL = 2.6, CORRER = 5;
 
-let ui, ren, escena, cam, mundo, reloj, corriendo = false;
+let ui, ren, escena, cam, mundo, reloj, sol, corriendo = false;
 const jug = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vy: 0 };
 let muros = [];            // tramos de pared que no se pueden atravesar: { x1, y1, x2, y2, r, i (planta) }
 const grupos = new Map();  // 'k:id' → objeto 3D (para recolocarlo sin reconstruir todo)
@@ -23,12 +23,62 @@ const ESF = new THREE.SphereGeometry(0.5, 16, 12);
 const FORMAS = { b: CAJA, c: CIL, cz: CILZ, s: ESF };
 const mats = new Map();
 function mat(color, extra = {}) {
-  const k = color + JSON.stringify(extra);
-  if (!mats.has(k)) mats.set(k, new THREE.MeshLambertMaterial({ color, ...extra }));
+  const k = color + JSON.stringify(extra, (key, v) => v?.isTexture ? v.uuid : v);
+  if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0, ...extra }));
   return mats.get(k);
 }
-const CRISTAL = () => mat('#a9d8ee', { transparent: true, opacity: 0.32, depthWrite: false });
-const PARED = () => mat('#f1eee7'), MARCO = () => mat('#ffffff'), MADERA = () => mat('#8b5e34'), TECHO = () => mat('#ffffff', { side: THREE.BackSide, emissive: '#8f8c86' });
+const CRISTAL = () => mat('#cfe9f5', { transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
+const PARED = () => mat('#f3f0ea', { roughness: 0.95 }), MARCO = () => mat('#ffffff', { roughness: 0.5 }), TECHO = () => mat('#ffffff', { side: THREE.BackSide, roughness: 1, emissive: '#5e5c58' });
+
+/* Texturas (en gris claro, que se tiñen con el color de cada suelo). 1 repetición = 1 metro. */
+const texturas = {};
+function textura(tipo) {
+  if (texturas[tipo]) return texturas[tipo];
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), rnd = (a, b) => a + Math.random() * (b - a);
+  const ruido = (n, a, b, tam = 2) => { for (let i = 0; i < n; i++) { const v = rnd(a, b) | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd(0, N), rnd(0, N), tam, tam); } };
+  if (tipo === 'parquet') {
+    const fila = N / 7;   // tablas de ~14 cm de ancho
+    for (let f = 0; f < 7; f++) {
+      let x = -rnd(0, N / 2);
+      while (x < N) {
+        const largo = rnd(N * 0.45, N * 0.9), v = rnd(222, 246) | 0;
+        g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, f * fila, largo, fila);
+        g.strokeStyle = 'rgba(0,0,0,.05)'; g.lineWidth = 1;
+        for (let k = 0; k < 6; k++) { const y = f * fila + rnd(2, fila - 2); g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + largo / 3, y + rnd(-3, 3), x + largo * 2 / 3, y + rnd(-3, 3), x + largo, y + rnd(-2, 2)); g.stroke(); }
+        g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x, f * fila, 2, fila);
+        x += largo;
+      }
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, f * fila, N, 1.5);
+    }
+  } else if (tipo === 'baldosa') {
+    g.fillStyle = '#eee'; g.fillRect(0, 0, N, N); ruido(4000, 215, 250, 3);
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    for (let k = 0; k <= 3; k++) { g.fillRect(k * N / 3 - 1.5, 0, 3, N); g.fillRect(0, k * N / 3 - 1.5, N, 3); }
+  } else if (tipo === 'cemento') {
+    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, N, N); ruido(9000, 170, 240, 3); ruido(600, 140, 180, 5);
+  } else if (tipo === 'cesped') {
+    g.fillStyle = '#cfcfcf'; g.fillRect(0, 0, N, N); ruido(16000, 150, 255, 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (texturas[tipo] = t);
+}
+const tipoSuelo = s => /garaje/i.test(s.nombre) ? 'cemento' : /ba[ñn]o|aseo|cocina(?! y sal)|terraza|lavader/i.test(s.nombre) ? 'baldosa' : 'parquet';
+/* Recortar un suelo o techo por donde pasa una escalera (planos que quitan lo que queda dentro del rectángulo) */
+function planosRecorte(e) {
+  const q = A.esquinas(e), planos = [];
+  for (let k = 0; k < 4; k++) {
+    const [x1, y1] = q[k], [x2, y2] = q[(k + 1) % 4], L = Math.hypot(x2 - x1, y2 - y1) || 1;
+    let nx = (y2 - y1) / L, ny = -(x2 - x1) / L;
+    const [cx, cy] = [e.x, e.y];
+    if (nx * (x1 - cx) + ny * (y1 - cy) < 0) { nx = -nx; ny = -ny; }   // la normal, hacia fuera
+    planos.push(new THREE.Plane(new THREE.Vector3(nx, 0, ny), -(nx * x1 + ny * y1)));
+  }
+  return planos;
+}
+const cajaDe = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]; };
+const tocan = (a, b) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
 
 /* ---------- Construir la casa ---------- */
 const casa = () => A.casa;
@@ -38,24 +88,37 @@ const pieza = (padre, forma, x0, y0, z0, x1, y1, z1, material, ref) => {
   m.scale.set(x1 - x0, y1 - y0, z1 - z0);
   m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   if (ref) m.userData.ref = ref;
+  m.castShadow = !material.transparent; m.receiveShadow = true;
   padre.add(m);
   return m;
 };
-function liberar(o) { o.traverse(m => { if (m.geometry && m.userData.propia) m.geometry.dispose(); }); }
+function liberar(o) { o.traverse(m => { if (m.geometry && m.userData.propia) m.geometry.dispose(); if (m.userData.matPropio) m.material.dispose(); }); }
 
 function construirTodo() {
   if (mundo) { escena.remove(mundo); liberar(mundo); }
   mundo = new THREE.Group();
   escena.add(mundo);
   grupos.clear(); muros = [];
-  const suelo = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat('#7fa864'));
-  suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.02; suelo.userData.propia = true;
+  const tc = textura('cesped').clone(); tc.needsUpdate = true; tc.repeat.set(200, 200);
+  const suelo = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#6f9a52', map: tc, roughness: 1 }));
+  suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.02; suelo.receiveShadow = true; suelo.userData = { propia: true, matPropio: true };
   mundo.add(suelo);
+  colocarSol();
   for (const w of casa().paredes) construirPared(w);
   for (const s of casa().salas) construirSala(s);
   for (const e of casa().escaleras) construirEscalera(e);
   for (const m of casa().muebles) construirMueble(m);
   if (elegido) marcar(elegido);
+}
+/** El sol: alto y de lado, con su caja de sombras ajustada a la casa */
+function colocarSol() {
+  const pts = casa().paredes.flatMap(w => [[w.x1, w.y1], [w.x2, w.y2]]);
+  const [a, b, c, d] = pts.length ? cajaDe(pts) : [-5, 5, -5, 5];
+  const cx = (a + b) / 2, cz = (c + d) / 2, r = Math.max(b - a, d - c) / 2 + 3, alto = plantas().reduce((s, p) => s + p.alto, 0);
+  sol.position.set(cx + r * 0.6, alto + 18, cz + r * 0.9); sol.target.position.set(cx, 0, cz);
+  const sc = sol.shadow.camera;
+  sc.left = -r * 1.2; sc.right = r * 1.2; sc.top = r * 1.2; sc.bottom = -r * 1.2; sc.near = 1; sc.far = alto + 60;
+  sc.updateProjectionMatrix();
 }
 function quitar(clave) { const g = grupos.get(clave); if (g) { mundo.remove(g); liberar(g); grupos.delete(clave); } }
 
@@ -105,6 +168,15 @@ function construirPared(w) {
   }
   tramo(x, L + g / 2, 0, alto);
   solido.push([x, L + g / 2]);
+  // Rodapiés (por los dos lados, donde la pared llega al suelo)
+  const ROD = mat('#ffffff', { roughness: 0.6 });
+  let xs = -g / 2;
+  for (const h of hs) {
+    const a = Math.max(xs, h.t - h.an / 2), c = Math.min(L, h.t + h.an / 2);
+    if (c <= a) continue;
+    if (h.tipo !== 'ventana' || h.base < 0.1) { for (const sg of [1, -1]) pieza(G, CAJA, xs, 0, sg > 0 ? g / 2 : -g / 2 - 0.012, a, 0.08, sg > 0 ? g / 2 + 0.012 : -g / 2, ROD); xs = c; }
+  }
+  for (const sg of [1, -1]) pieza(G, CAJA, xs, 0, sg > 0 ? g / 2 : -g / 2 - 0.012, L + g / 2, 0.08, sg > 0 ? g / 2 + 0.012 : -g / 2, ROD);
   grupos.set('pared:' + w.id, G);
   mundo.add(G);
   for (const [s, e] of solido) if (e - s > 0.01) muros.push({ id: w.id, i, x1: w.x1 + ux * s, y1: w.y1 + uy * s, x2: w.x1 + ux * e, y2: w.y1 + uy * e, r: g / 2 });
@@ -121,17 +193,29 @@ function construirSala(s) {
   if (i < 0) return;
   const b = A.base(i), alto = casa().plantas[i].alto;
   const debajo = casa().plantas[i - 1], ref = { k: 'sala', id: s.id };
-  // Agujeros: en el suelo, las escaleras que suben desde abajo; en el techo, las que suben desde esta planta
-  const dentroDel = es => es.filter(e => A.esquinas(e).every(([x, y]) => A.dentro(x, y, s.pts))).map(e => A.esquinas(e));
-  const agSuelo = debajo ? dentroDel(casa().escaleras.filter(e => e.p === debajo.id)) : [];
-  const agTecho = dentroDel(casa().escaleras.filter(e => e.p === s.p));
+  // El hueco de las escaleras: en el suelo, las que suben desde abajo; en el techo, las que suben desde esta planta.
+  // La primera que toque la sala se recorta con planos (aunque se salga un poco de la sala); el resto, como agujero.
+  const caja = cajaDe(s.pts);
+  const quePisan = es => es.filter(e => tocan(cajaDe(A.esquinas(e)), caja));
+  const separar = es => {
+    const [primera, ...resto] = es;
+    return { recorte: primera ? planosRecorte(primera) : null, agujeros: resto.filter(e => A.esquinas(e).every(([x, y]) => A.dentro(x, y, s.pts))).map(e => A.esquinas(e)) };
+  };
+  const enSuelo = separar(debajo ? quePisan(casa().escaleras.filter(e => e.p === debajo.id)) : []);
+  const enTecho = separar(quePisan(casa().escaleras.filter(e => e.p === s.p)));
+  const conRecorte = (m, planos) => { if (!planos) return m; const c = m.clone(); c.clippingPlanes = planos; c.clipIntersection = true; return c; };
   const G = new THREE.Group();
-  const gs = new THREE.ShapeGeometry(formaDe(s.pts, agSuelo));
-  const piso = new THREE.Mesh(gs, mat(s.color));
-  piso.rotation.x = -Math.PI / 2; piso.position.y = b + 0.003; piso.userData = { ref, propia: true };
-  const gt = new THREE.ShapeGeometry(formaDe(s.pts, agTecho));
-  const techo = new THREE.Mesh(gt, TECHO());
-  techo.rotation.x = -Math.PI / 2; techo.position.y = b + alto - 0.003; techo.userData.propia = true;
+  const tex = textura(tipoSuelo(s));
+  const gs = new THREE.ShapeGeometry(formaDe(s.pts, enSuelo.agujeros));
+  // Las coordenadas de la forma están en metros: la textura se repite cada metro (y -y para que no salga al revés)
+  const mPiso = conRecorte(mat(s.color, { map: tex, roughness: tipoSuelo(s) === 'baldosa' ? 0.45 : 0.7 }), enSuelo.recorte);
+  const piso = new THREE.Mesh(gs, mPiso);
+  piso.rotation.x = -Math.PI / 2; piso.position.y = b + 0.003; piso.receiveShadow = true;
+  piso.userData = { ref, propia: true, matPropio: !!enSuelo.recorte };
+  const gt = new THREE.ShapeGeometry(formaDe(s.pts, enTecho.agujeros));
+  const techo = new THREE.Mesh(gt, conRecorte(TECHO(), enTecho.recorte));
+  techo.rotation.x = -Math.PI / 2; techo.position.y = b + alto - 0.003;
+  techo.userData = { propia: true, matPropio: !!enTecho.recorte };
   G.add(piso, techo);
   grupos.set('sala:' + s.id, G);
   mundo.add(G);
@@ -575,14 +659,26 @@ function crearUI() {
   ui.joy.hidden = !A.TACTIL;
   ren = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true });
   ren.setPixelRatio(Math.min(devicePixelRatio || 1, A.TACTIL ? 1.5 : 2));
+  ren.localClippingEnabled = true;
+  ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05;
+  ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
   escena = new THREE.Scene();
-  escena.background = new THREE.Color('#9fc6e8');
-  escena.fog = new THREE.Fog('#9fc6e8', 40, 160);
+  // Cielo: degradado de azul arriba a claro en el horizonte
+  const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256;
+  const gc = cv.getContext('2d'), gr = gc.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#5f97d6'); gr.addColorStop(0.55, '#a9cdee'); gr.addColorStop(1, '#e8f1f7');
+  gc.fillStyle = gr; gc.fillRect(0, 0, 2, 256);
+  const cielo = new THREE.CanvasTexture(cv); cielo.colorSpace = THREE.SRGBColorSpace;
+  escena.background = cielo;
+  escena.fog = new THREE.Fog('#dbe9f4', 45, 170);
   cam = new THREE.PerspectiveCamera(72, 1, 0.05, 300);
-  escena.add(new THREE.HemisphereLight('#ffffff', '#8a7d6b', 2.2));
-  const sol = new THREE.DirectionalLight('#fff6e8', 1.6);
-  sol.position.set(8, 20, 12); escena.add(sol);
-  escena.add(new THREE.AmbientLight('#ffffff', 0.5));
+  escena.add(new THREE.HemisphereLight('#eef4ff', '#9c8b74', 1.5));
+  sol = new THREE.DirectionalLight('#fff1dc', 2.4);
+  sol.castShadow = true;
+  sol.shadow.mapSize.set(A.TACTIL ? 1024 : 2048, A.TACTIL ? 1024 : 2048);
+  sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.02;
+  escena.add(sol, sol.target);
+  escena.add(new THREE.AmbientLight('#ffffff', 0.35));
   reloj = new THREE.Clock();
   enlazar();
 }
