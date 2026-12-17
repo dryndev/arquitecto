@@ -362,7 +362,7 @@ function construirMueble(m) {
     const abajo = new THREE.Group(); G.add(abajo);
     poner(abajo, C.abajo);
     const patas = [];
-    for (const [u, z] of [[0.1, 0.13], [0.9, 0.13], [0.1, 0.92], [0.9, 0.92]]) {
+    for (const [u, z] of [[0.05, 0.04], [0.95, 0.04], [0.05, 0.96], [0.95, 0.96]]) {
       const p = pieza(abajo, CAJA, (u - 0.5) * m.an - 0.025, 0, (z - 0.5) * m.fo - 0.025, (u - 0.5) * m.an + 0.025, 1, (z - 0.5) * m.fo + 0.025, mat('#555'), ref);
       patas.push(p);
     }
