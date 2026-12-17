@@ -86,7 +86,7 @@ function cargar() {
 let timerGuardar;
 function guardar() {
   clearTimeout(timerGuardar);
-  timerGuardar = setTimeout(() => { try { localStorage.setItem('arq.casa', JSON.stringify(casa)); } catch { toast('No se pudo guardar'); } }, 250);
+  timerGuardar = setTimeout(() => { try { localStorage.setItem('arq.casa', JSON.stringify(casa)); } catch { toast('No se pudo guardar'); } window.cambioLocal?.(); }, 250);
 }
 
 /* ---------- Deshacer ---------- */
@@ -841,6 +841,7 @@ function pintarBloqueo() {
 $('#bloqueo').onclick = () => {
   bloqueado = !bloqueado;
   try { localStorage.setItem('arq.bloqueo', bloqueado ? '1' : '0'); } catch { }
+  window.cambioLocal?.();
   if (bloqueado) { if (sel && esEstructura(sel.k)) sel = null; elegirHerramienta('mover'); pintarPanel(); }
   pintarBloqueo(); dibujar();
   toast(bloqueado ? '🔒 Paredes, suelos y escaleras bloqueados' : '🔓 Casa desbloqueada');
@@ -900,10 +901,10 @@ function abrirCatalogo(alElegir) {
 /* ---------- Configuraciones guardadas (cada una con su nombre; en este móvil) ---------- */
 const leerGuardados = () => { try { const g = JSON.parse(localStorage.getItem('arq.guardados')); return Array.isArray(g) ? g : []; } catch { return []; } };
 function escribirGuardados(g) {
-  try { localStorage.setItem('arq.guardados', JSON.stringify(g)); return true; } catch { toast('No queda sitio para guardar más'); return false; }
+  try { localStorage.setItem('arq.guardados', JSON.stringify(g)); window.cambioLocal?.(); return true; } catch { toast('No queda sitio para guardar más'); return false; }
 }
 let actualId = (() => { try { return localStorage.getItem('arq.actual'); } catch { return null; } })();
-function ponerActual(id) { actualId = id; try { if (id) localStorage.setItem('arq.actual', id); else localStorage.removeItem('arq.actual'); } catch { } }
+function ponerActual(id) { actualId = id; try { if (id) localStorage.setItem('arq.actual', id); else localStorage.removeItem('arq.actual'); } catch { } window.cambioLocal?.(); }
 const nombreActual = () => leerGuardados().find(x => x.id === actualId)?.nombre || null;
 const fechaGuardado = iso => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 function abrirGuardados() {
@@ -970,7 +971,8 @@ $('#menu').onclick = () => {
       <button type="button" class="btn" data-m="micasa">🏡 Mi casa</button>
       <button type="button" class="btn" data-m="ejemplo">🏠 Casa de ejemplo</button>
       <button type="button" class="btn peligro" data-m="vacio">🗑 Empezar de cero</button>
-    </div>`, e => {
+    </div>
+    ${window.bloqueSync ? bloqueSync() : ''}`, e => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
     const m = b.dataset.m;
@@ -998,6 +1000,7 @@ $('#menu').onclick = () => {
     }
     sel = null; guardar(); cerrarHoja(); pintarTodo();
   });
+  window.enlazarSync?.();
   $('#m-nombre').onchange = e => { antes(); pl.nombre = e.target.value.trim() || pl.nombre; guardar(); pintarPlantas(); };
   $('#m-alto').onchange = e => { const v = leerNum(e.target.value); if (v && v >= 1.8 && v <= 8) { antes(); pl.alto = v; guardar(); } else toast('Entre 1,8 y 8 m'); };
   $('#m-importar').onchange = async e => {
@@ -1045,6 +1048,7 @@ $('#jugar').onclick = async () => {
 function alSalir3D({ x, y, planta }) {
   plantaId = planta; vista.x = x; vista.y = y; sel = null;
   guardarVista(); pintarTodo();
+  window.programarSync?.(500);
 }
 window.ARQ = {
   get casa() { return casa; }, abajoDe, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,

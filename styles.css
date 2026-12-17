@@ -154,6 +154,15 @@ h2, h3 { margin: 0; }
 .g-txt { display: grid; min-width: 0; }
 .g-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-txt small { color: var(--muted); font-size: 12px; }
+/* v17: sincronizar con la hoja de Google */
+.estado-sync { font-weight: 700; margin: 0; }
+.estado-sync::before { content: '● '; }
+.estado-sync.e-ok::before { color: #6cc070; }
+.estado-sync.e-sync::before, .estado-sync.e-pendiente::before { color: var(--accent); }
+.estado-sync.e-error, .estado-sync.e-error::before { color: #e46a5a; }
+.estado-sync.e-offline::before, .estado-sync.e-local::before { color: var(--muted); }
+details.mano summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.f-conexion { display: grid; gap: 8px; margin-top: 10px; }
 
 #toast {
   position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 80;
