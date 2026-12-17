@@ -565,6 +565,7 @@ function ponerModo() {
 function editarApuntado() {
   const s = apuntar();
   if (!s) return A.toast('Apunta a algo con la cruz');
+  if (A.bloqueado() && (s.k === 'sala' || s.k === 'escalera')) return A.toast('🔒 Suelos y escaleras están bloqueados');
   ctx.punto = s.punto; elegir(s);
 }
 

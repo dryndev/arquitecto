@@ -225,7 +225,7 @@ h2, h3 { margin: 0; }
 
 /* v10: casa bloqueada */
 #bloqueo.on { background: var(--accent-soft); border-color: var(--accent); }
-body.bloqueada .herramientas button:not([data-h="mover"]) { opacity: .35; }
+body.bloqueada .herramientas button:is([data-h="pared"], [data-h="habitacion"], [data-h="escalera"]) { opacity: .35; }
 body.bloqueada #plano { cursor: grab; }
 
 /* v12: ajustes del 3D (campo de visión) */

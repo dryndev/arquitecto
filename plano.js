@@ -535,15 +535,14 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = aMundo(e.offsetX, e.offsetY);
   const inicio = { px: e.offsetX, py: e.offsetY, x, y, vx: vista.x, vy: vista.y };
   if (e.button === 1 || e.button === 2) { gesto = { tipo: 'pan', ...inicio }; return; }
-  if (bloqueado) {
-    // Casa bloqueada: arrastrar solo mueve la vista
-    if (sel) { sel = null; pintarPanel(); }
-    gesto = { tipo: 'pan', ...inicio };
-  } else if (herramienta === 'mover') {
-    const t = tocar(x, y);
+  if (herramienta === 'mover') {
+    // Con la casa bloqueada no se tocan suelos ni escaleras, y las paredes solo se eligen (para ponerles puertas
+    // o ventanas): arrastrarlas mueve la vista. Muebles, puertas y ventanas, como siempre.
+    let t = tocar(x, y);
+    if (t && bloqueado && esEstructura(t.k) && t.k !== 'pared') t = null;
     if (t) {
       if (!esSel(t.k, t.id)) { sel = { k: t.k, id: t.id }; pintarPanel(); }
-      gesto = { tipo: 'arrastre', t, ...inicio, movido: false };
+      gesto = bloqueado && t.k === 'pared' ? { tipo: 'pan', ...inicio } : { tipo: 'arrastre', t, ...inicio, movido: false };
     } else {
       if (sel) { sel = null; pintarPanel(); }
       gesto = { tipo: 'pan', ...inicio };
@@ -694,9 +693,11 @@ function panelHTML(ctx, extra = '') {
   if (!o) return '';
   let t = '', cuerpo = '', botones = '';
   const giros = '<button type="button" class="btn" data-giro="-15">↺ 15°</button><button type="button" class="btn" data-giro="90">⟳ 90°</button><button type="button" class="btn" data-giro="15">↻ 15°</button>';
+  if (bloqueado && esEstructura(s.k) && s.k !== 'pared') return '';
+  const fija = bloqueado && s.k === 'pared';   // casa bloqueada: de la pared solo se pueden añadir huecos
   if (s.k === 'pared') {
-    t = '🧱 Pared';
-    cuerpo = campoNum('largo', 'Largo', largo(o)) + campoNum('g', 'Grosor', o.g * 100, 'cm');
+    t = fija ? '🧱 Pared · 🔒' : '🧱 Pared';
+    cuerpo = fija ? '' : campoNum('largo', 'Largo', largo(o)) + campoNum('g', 'Grosor', o.g * 100, 'cm');
     botones = '<button type="button" class="btn" data-a="puerta">+ 🚪 Puerta</button><button type="button" class="btn" data-a="ventana">+ 🪟 Ventana</button>';
   } else if (s.k === 'hueco') {
     t = `${HUECOS[o.tipo].e} ${HUECOS[o.tipo].n}${o.tipo === 'puerta' ? ` · hoja ${num((o.an - 2 * marcoDe(o)) * 100)} cm` : ''}`;
@@ -725,7 +726,7 @@ function panelHTML(ctx, extra = '') {
   }
   return `<div class="panel-cab"><b>${t}</b><button type="button" class="btn icono" data-a="cerrar" aria-label="Cerrar">✕</button></div>
     ${extra}<div class="campos">${cuerpo}</div>
-    <div class="panel-btns">${botones}<button type="button" class="btn peligro" data-a="borrar">🗑 Borrar</button></div>`;
+    <div class="panel-btns">${botones}${fija ? '' : '<button type="button" class="btn peligro" data-a="borrar">🗑 Borrar</button>'}</div>`;
 }
 function enlazarPanel(cont, ctx) {
   const o = () => obj(ctx.sel?.k, ctx.sel?.id);
@@ -815,6 +816,7 @@ const HERRAMIENTAS = [
   ['escalera', '🪜', 'Escalera', 'Toca donde empieza a subir'],
 ];
 /* ---------- Bloquear la casa: solo se puede mirar (mover la vista y acercar) ---------- */
+const esEstructura = k => k === 'pared' || k === 'sala' || k === 'escalera';
 let bloqueado = (() => { try { return localStorage.getItem('arq.bloqueo') === '1'; } catch { return false; } })();
 function pintarBloqueo() {
   const b = $('#bloqueo');
@@ -826,12 +828,12 @@ function pintarBloqueo() {
 $('#bloqueo').onclick = () => {
   bloqueado = !bloqueado;
   try { localStorage.setItem('arq.bloqueo', bloqueado ? '1' : '0'); } catch { }
-  if (bloqueado) { sel = null; elegirHerramienta('mover'); pintarPanel(); }
+  if (bloqueado) { if (sel && esEstructura(sel.k)) sel = null; elegirHerramienta('mover'); pintarPanel(); }
   pintarBloqueo(); dibujar();
-  toast(bloqueado ? '🔒 Casa bloqueada: arrastra para moverte sin cambiar nada' : '🔓 Casa desbloqueada');
+  toast(bloqueado ? '🔒 Paredes, suelos y escaleras bloqueados' : '🔓 Casa desbloqueada');
 };
 function elegirHerramienta(h) {
-  if (bloqueado && h !== 'mover') return toast('🔒 La casa está bloqueada');
+  if (bloqueado && (h === 'pared' || h === 'habitacion' || h === 'escalera')) return toast('🔒 Paredes, suelos y escaleras están bloqueados');
   if (h === 'mueble') return abrirCatalogo(tipo => {
     antes();
     const m = crearMueble(tipo, redondear(vista.x, 0.05), redondear(vista.y, 0.05));
@@ -1002,7 +1004,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); viajar(e.shiftKey ? futuro : pasado, e.shiftKey ? pasado : futuro); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); viajar(futuro, pasado); }
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !bloqueado) { antes(); borrar(sel.k, sel.id); sel = null; guardar(); pintarTodo(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !(bloqueado && esEstructura(sel.k))) { antes(); borrar(sel.k, sel.id); sel = null; guardar(); pintarTodo(); }
   else if (e.key === 'Escape') { if (sel) { sel = null; pintarPanel(); dibujar(); } else elegirHerramienta('mover'); }
 });
 
@@ -1032,7 +1034,7 @@ function alSalir3D({ x, y, planta }) {
   guardarVista(); pintarTodo();
 }
 window.ARQ = {
-  get casa() { return casa; }, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
+  get casa() { return casa; }, bloqueado: () => bloqueado, esEstructura, marcoDe, xyCanguro, fracEscalera, rellanoDe, ladoPrimero, CATALOGO, HUECOS, base, plantaIdx, largo, paredDe, dentro, enRect, aLocal, deLocal, esquinas, proyectar,
   antes, guardar, panelHTML, deshacer: () => viajar(pasado, futuro), rehacer: () => viajar(futuro, pasado), hayHistoria: () => [pasado.length > 0, futuro.length > 0], enlazarPanel, abrirCatalogo, crearMueble, crearHueco, toast, alSalir3D, redondear, rr, TACTIL,
 };
 
