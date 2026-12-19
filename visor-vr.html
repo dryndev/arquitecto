@@ -86,6 +86,36 @@
   .ghost:active { background: rgba(255,255,255,.14); }
   #status { margin: 10px 2px 0; font-size: 13px; line-height: 1.45; color: #a9bcc4; min-height: 1.2em; }
   #status.warn { color: #ffc98a; }
+  #xr-diag {
+    margin: 10px 0 0; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px; line-height: 1.55; color: #cfe0e7; white-space: pre-wrap; word-break: break-word;
+  }
+  #xr-diag.ok { border-color: rgba(120,220,150,.55); }
+  #xr-diag.bad { border-color: rgba(255,150,120,.6); color: #ffd9c9; }
+
+  /* Capa DOM sobre la sesión WebXR (solo si el navegador concede dom-overlay) */
+  #xr-overlay { position: fixed; inset: 0; z-index: 20; display: none; pointer-events: none; }
+  #xr-overlay.show { display: block; }
+  #xr-overlay .hud-copy {
+    position: absolute; top: 12px; transform: translateX(-50%); max-width: 44vw;
+    padding: 8px 12px; border-radius: 12px; text-align: center;
+    background: rgba(8,13,17,.72); border: 1px solid rgba(255,255,255,.25);
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.45;
+    white-space: pre-wrap;
+  }
+  #xr-overlay .hud-copy.l { left: 25%; } #xr-overlay .hud-copy.r { left: 75%; }
+  #xr-overlay .xr-btns {
+    position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%); display: flex; gap: 12px; pointer-events: auto;
+  }
+  #xr-overlay .xr-btns button {
+    min-width: 132px; min-height: 60px; padding: 10px 18px; border-radius: 16px; cursor: pointer;
+    border: 1.5px solid rgba(255,255,255,.35); background: rgba(8,13,17,.85); color: #fff;
+    font: inherit; font-size: 17px; font-weight: 750;
+  }
+  #xr-overlay .xr-btns button.primary { background: rgba(245,154,46,.95); border-color: transparent; color: #2a1802; }
   .note { margin: 6px 2px 0; font-size: 12px; line-height: 1.45; color: #7e939d; }
 
   /* ---------- Controles mínimos dentro del visor ---------- */
@@ -177,10 +207,23 @@
   </div>
 
   <p id="status" role="status">Cargando el mundo 3D…</p>
+  <div id="xr-diag" role="status">6DOF: comprobando WebXR…</div>
   <p class="note">En modo Cardboard el desplazamiento es una <b>estimación</b> a partir del acelerómetro:
      sirve para inclinarte y dar pasos cortos, pero puede derivar; recentra cuando lo notes.
-     El seguimiento posicional preciso solo llega con WebXR, si tu móvil lo soporta. La cámara no se usa para mostrar imagen.</p>
+     En modo <b>WebXR 6DOF</b> Chrome usa la cámara trasera solo para calcular tu posición (ARCore):
+     lo que ves es la habitación virtual, opaca y en dos vistas, sin imagen de cámara.
+     Si tu visor tapa la cámara trasera, el seguimiento posicional se congela: prueba primero
+     sin meter el móvil en el visor y comprueba que los valores X/Y/Z cambian al moverte.</p>
 </section>
+
+<div id="xr-overlay" aria-hidden="true">
+  <div class="hud-copy l"></div>
+  <div class="hud-copy r"></div>
+  <div class="xr-btns">
+    <button id="xr-recenter" class="primary">Recentrar</button>
+    <button id="xr-exit">Salir</button>
+  </div>
+</div>
 
 <nav id="vrbar" aria-label="Controles del visor">
   <button id="vr-recenter" class="primary">Recentrar</button>
@@ -223,7 +266,34 @@ function initVisor() {
     yaw: 0, pitch: 0,           // mirada arrastrando
     pos: new THREE.Vector3(),   // desplazamiento estimado (m)
     vel: new THREE.Vector3(),
-    wakeLock: null
+    wakeLock: null,
+    xrSupport: { vr: null, ar: null },
+    // Sesión WebXR 6DOF: en immersive-ar la pose se aplica a mano a los dos
+    // ojos (la sesión AR de Chrome es monoscópica; el visor necesita dos vistas)
+    xr: {
+      active: false,          // sesión manual immersive-ar en curso
+      mode: null,             // 'immersive-ar' | 'immersive-vr'
+      session: null,
+      baseLayer: null,
+      refSpace: null,
+      refType: null,          // 'local-floor' | 'bounded-floor' | 'local'
+      floor: false,
+      poseSeen: false,
+      emulated: false,        // pose.emulatedPosition: sin seguimiento posicional
+      poseLost: false,
+      origin: new THREE.Vector3(),
+      originSet: false,
+      yawOffset: new THREE.Quaternion(),
+      recenterPending: true,
+      lastPos: new THREE.Vector3(),   // posición cruda de la pose (m)
+      headPos: new THREE.Vector3(0, 1.6, 0),
+      headQuat: new THREE.Quaternion(),
+      disp: 0, maxDisp: 0,
+      frames: 0,
+      startedAt: 0,
+      lastHudAt: 0,
+      errorShown: false
+    }
   };
   var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -830,6 +900,8 @@ function initVisor() {
 
   /* ================= Render estereoscópico con distorsión ================= */
   var rt = new THREE.WebGLRenderTarget(2, 2, { samples: 2 });
+  // Destino cuyo framebuffer se sustituye por el de la capa WebXR al presentar
+  var xrRT = new THREE.WebGLRenderTarget(2, 2, { samples: 0, depthBuffer: false, stencilBuffer: false });
   var quadScene = new THREE.Scene();
   var quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   var quadMat = new THREE.ShaderMaterial({
@@ -872,6 +944,7 @@ function initVisor() {
   quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat));
 
   function resize() {
+    if (state.xr.active || renderer.xr.isPresenting) return;  // la sesión manda en el tamaño
     var w = window.innerWidth, h = window.innerHeight;
     var pr = Math.min(window.devicePixelRatio || 1, 1.75);
     renderer.setPixelRatio(pr);
@@ -898,6 +971,7 @@ function initVisor() {
   var ZEE = new THREE.Vector3(0, 0, 1);
   var eulerTmp = new THREE.Euler();
   var hasGyro = false;
+  var lastScreenOrient = 0;   // radianes, para pasar el acelerómetro a ejes de pantalla
 
   function onOrientation(e) {
     if (e.alpha == null || e.beta == null || e.gamma == null) return;
@@ -911,6 +985,7 @@ function initVisor() {
     } else if (typeof window.orientation === 'number') {
       orient = THREE.MathUtils.degToRad(window.orientation);
     }
+    lastScreenOrient = orient;
     eulerTmp.set(beta, alpha, -gamma, 'YXZ');
     qDevice.setFromEuler(eulerTmp);
     qGyroCam.copy(qDevice).multiply(Q1)
@@ -929,16 +1004,22 @@ function initVisor() {
     var now = performance.now();
     var dt = Math.min(0.05, Math.max(0.001, (now - lastMotionT) / 1000));
     lastMotionT = now;
-    // Aceleración del dispositivo -> mundo; en reposo vale (0, +9.81, 0)
-    accelWorld.set(a.x, a.y, a.z).applyQuaternion(qDevice);
+    // Aceleración del dispositivo -> pantalla -> mundo. qGyroCam lleva los ejes
+    // de la cámara (x derecha, y arriba, z hacia ti) al mundo; el vector del
+    // sensor viene en ejes del móvil, así que primero se gira según la
+    // orientación de la pantalla. En reposo el resultado es (0, +9.81, 0).
+    var co = Math.cos(lastScreenOrient), so = Math.sin(lastScreenOrient);
+    accelWorld.set(a.x * co + a.y * so, -a.x * so + a.y * co, a.z)
+      .applyQuaternion(qGyroCam)
+      .applyQuaternion(qYawOffset);   // moverse respecto a la vista recentrada
     accelWorld.y -= 9.81;
     // Zona muerta y límite: fuera el ruido y los golpes
-    if (accelWorld.length() < 0.35) accelWorld.set(0, 0, 0);
-    accelWorld.clampLength(0, 7);
+    if (accelWorld.length() < 0.25) accelWorld.set(0, 0, 0);
+    accelWorld.clampLength(0, 8);
     state.vel.addScaledVector(accelWorld, dt * state.motionGain);
-    state.vel.multiplyScalar(Math.exp(-dt * 2.4));            // amortiguación fuerte
+    state.vel.multiplyScalar(Math.exp(-dt * 1.7));            // amortiguación
     state.pos.addScaledVector(state.vel, dt);
-    state.pos.multiplyScalar(Math.exp(-dt * 0.5));            // muelle suave al centro
+    state.pos.multiplyScalar(Math.exp(-dt * 0.35));           // muelle suave al centro
     var horiz = Math.hypot(state.pos.x, state.pos.z);
     if (horiz > 0.75) { state.pos.x *= 0.75 / horiz; state.pos.z *= 0.75 / horiz; }
     state.pos.y = THREE.MathUtils.clamp(state.pos.y, -0.4, 0.4);
@@ -946,6 +1027,20 @@ function initVisor() {
 
   function recenter() {
     state.pos.set(0, 0, 0); state.vel.set(0, 0, 0);
+    if (state.xr.active) {
+      state.xr.recenterPending = true;   // se aplica con la siguiente pose
+      return;
+    }
+    if (renderer.xr.isPresenting && state.xr.poseSeen) {
+      // Visor WebXR real: girar y desplazar el rig para quedar en el centro
+      var fwdXr = new THREE.Vector3(0, 0, -1).applyQuaternion(state.xr.headQuat);
+      var headingXr = Math.atan2(-fwdXr.x, -fwdXr.z);
+      rig.rotation.y = -headingXr;
+      var rotated = state.xr.lastPos.clone()
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), -headingXr);
+      rig.position.set(-rotated.x, state.xr.floor ? 0 : 1.6, -rotated.z);
+      return;
+    }
     if (hasGyro && state.gyroActive) {
       var fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(qGyroCam);
       var heading = Math.atan2(-fwd.x, -fwd.z);
@@ -992,14 +1087,70 @@ function initVisor() {
 
   /* ================= Bucle de render ================= */
   var clock = new THREE.Clock();
-  var eyePos = new THREE.Vector3(), rightVec = new THREE.Vector3(), centerPos = new THREE.Vector3();
-  function tick() {
+  var rightVec = new THREE.Vector3(), centerPos = new THREE.Vector3();
+
+  // Coloca los dos ojos a partir de la cabeza (posición + orientación)
+  function placeEyes(headPos, headQuat) {
+    rightVec.set(1, 0, 0).applyQuaternion(headQuat);
+    var half = state.ipd / 2;
+    eyeL.quaternion.copy(headQuat);
+    eyeL.position.copy(headPos).addScaledVector(rightVec, -half);
+    eyeR.quaternion.copy(headQuat);
+    eyeR.position.copy(headPos).addScaledVector(rightVec, half);
+  }
+
+  // Dibuja ojo izquierdo y derecho en rt (W×H píxeles de dispositivo)
+  function renderStereo(W, H) {
+    if (rt.width !== W || rt.height !== H) rt.setSize(W, H);
+    var aspect = (W / 2) / H;
+    [eyeL, eyeR].forEach(function (cam) {
+      if (cam.aspect !== aspect || cam.fov !== state.fov) {
+        cam.aspect = aspect; cam.fov = state.fov; cam.updateProjectionMatrix();
+      }
+    });
+    quadMat.uniforms.eyeAspect.value = aspect;
+    // setViewport/setScissor multiplican por el pixelRatio: se divide antes
+    var pr = renderer.getPixelRatio() || 1;
+    var halfW = Math.floor(W / 2);
+    renderer.setRenderTarget(rt);
+    renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, halfW / pr, H / pr);
+    renderer.setScissor(0, 0, halfW / pr, H / pr);
+    renderer.render(scene, eyeL);
+    renderer.setViewport(halfW / pr, 0, (W - halfW) / pr, H / pr);
+    renderer.setScissor(halfW / pr, 0, (W - halfW) / pr, H / pr);
+    renderer.render(scene, eyeR);
+    renderer.setScissorTest(false);
+    renderer.setRenderTarget(null);
+  }
+
+  function presentQuad(vignette) {
+    quadMat.uniforms.distortion.value = state.distortion;
+    quadMat.uniforms.vignette.value = vignette;
+    renderer.render(quadScene, quadCam);
+  }
+
+  function stepWorld() {
     var dt = Math.min(clock.getDelta(), 0.05);
     var t = clock.elapsedTime;
     for (var i = 0; i < updaters.length; i++) updaters[i](t, dt);
+    return dt;
+  }
+
+  function tick(time, frame) {
+    if (state.xr.active) return;   // la sesión AR dibuja en su propio bucle
+    var dt = stepWorld();
 
     if (renderer.xr.isPresenting) {
-      renderer.render(scene, xrCamera);   // WebXR pone la pose (con posición)
+      // Visor WebXR real: three aplica la pose; aquí solo se lee para el diagnóstico
+      if (frame && renderer.xr.getReferenceSpace()) {
+        try {
+          var pose = frame.getViewerPose(renderer.xr.getReferenceSpace());
+          if (pose) noteXrPose(pose, true);
+        } catch (e) { /* diagnóstico opcional */ }
+      }
+      positionXrHud();
+      renderer.render(scene, xrCamera);
       return;
     }
 
@@ -1012,33 +1163,165 @@ function initVisor() {
     }
 
     centerPos.set(state.pos.x, 1.6 + state.pos.y, state.pos.z);
-    rightVec.set(1, 0, 0).applyQuaternion(qCurrent);
-    var half = state.ipd / 2;
-    eyeL.quaternion.copy(qCurrent);
-    eyeL.position.copy(centerPos).addScaledVector(rightVec, -half);
-    eyeR.quaternion.copy(qCurrent);
-    eyeR.position.copy(centerPos).addScaledVector(rightVec, half);
-
-    var W = rt.width, H = rt.height, halfW = Math.floor(W / 2);
-    renderer.setRenderTarget(rt);
-    renderer.setScissorTest(true);
-    renderer.setViewport(0, 0, halfW, H);
-    renderer.setScissor(0, 0, halfW, H);
-    renderer.render(scene, eyeL);
-    renderer.setViewport(halfW, 0, W - halfW, H);
-    renderer.setScissor(halfW, 0, W - halfW, H);
-    renderer.render(scene, eyeR);
-    renderer.setScissorTest(false);
-    renderer.setRenderTarget(null);
+    placeEyes(centerPos, qCurrent);
+    renderStereo(rt.width, rt.height);
     renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-    quadMat.uniforms.distortion.value = state.distortion;
-    quadMat.uniforms.vignette.value = state.inVR ? 0.6 : 0.32;
-    renderer.render(quadScene, quadCam);
+    presentQuad(state.inVR ? 0.6 : 0.32);
   }
   renderer.setAnimationLoop(tick);
 
+  /* ================= Diagnóstico 6DOF (indicador X/Y/Z) ================= */
+  var xrPoseQuat = new THREE.Quaternion();
+  var xrRel = new THREE.Vector3();
+  var hudTmpV = new THREE.Vector3(), hudTmpQ = new THREE.Quaternion();
+  var hudFwd = new THREE.Vector3(), hudUp = new THREE.Vector3();
+
+  // Registra la pose del viewer y la convierte a cabeza dentro de la habitación.
+  // Es el corazón del 6DOF: posición Y orientación, no solo el giro.
+  function noteXrPose(pose) {
+    var xr = state.xr;
+    var p = pose.transform.position, o = pose.transform.orientation;
+    xr.poseSeen = true;
+    xr.poseLost = false;
+    xr.emulated = !!pose.emulatedPosition;
+    xr.lastPos.set(p.x, p.y, p.z);
+    xrPoseQuat.set(o.x, o.y, o.z, o.w);
+
+    if (xr.recenterPending || !xr.originSet) {
+      xr.origin.copy(xr.lastPos);
+      xr.originSet = true;
+      xr.recenterPending = false;
+      xr.maxDisp = 0;
+      var fwd = hudFwd.set(0, 0, -1).applyQuaternion(xrPoseQuat);
+      var heading = Math.atan2(-fwd.x, -fwd.z);
+      xr.yawOffset.setFromAxisAngle(hudUp.set(0, 1, 0), -heading);
+    }
+
+    xrRel.copy(xr.lastPos).sub(xr.origin);
+    xr.disp = xrRel.length();
+    if (xr.disp > xr.maxDisp) xr.maxDisp = xr.disp;
+
+    xr.headQuat.copy(xr.yawOffset).multiply(xrPoseQuat);
+    var rotated = xrRel.clone().applyQuaternion(xr.yawOffset);
+    xr.headPos.set(
+      THREE.MathUtils.clamp(rotated.x, -4.4, 4.4),
+      THREE.MathUtils.clamp(xr.floor ? p.y : 1.6 + xrRel.y, 0.25, 3.15),
+      THREE.MathUtils.clamp(rotated.z, -4.4, 4.4));
+  }
+
+  function fmtM(v) { return (v >= 0 ? '+' : '') + v.toFixed(2); }
+  function xrDiagLines() {
+    var xr = state.xr;
+    var elapsed = xr.startedAt ? (performance.now() - xr.startedAt) / 1000 : 0;
+    var head, hint;
+    if (!xr.poseSeen) {
+      head = '6DOF: SIN POSE TODAVÍA';
+      hint = 'Esperando datos de seguimiento de Chrome/ARCore…';
+    } else if (xr.poseLost) {
+      head = '6DOF: SEGUIMIENTO PERDIDO';
+      hint = 'Destapa la cámara trasera, busca buena luz y muévete despacio.';
+    } else if (xr.emulated) {
+      head = '6DOF: POSICIÓN EMULADA (SOLO GIRO)';
+      hint = 'ARCore no está siguiendo tu posición: cámara trasera destapada y buena luz.';
+    } else {
+      head = '6DOF ACTIVO · ' + (xr.mode || '') + ' · ' + (xr.refType || '');
+      hint = (elapsed > 5 && xr.maxDisp < 0.02)
+        ? 'Aún no te has desplazado: camina un paso y mira si X/Z cambian.'
+        : 'Toca la pantalla para recentrar.';
+    }
+    return {
+      head: head,
+      ok: xr.poseSeen && !xr.poseLost && !xr.emulated,
+      lines: [
+        head,
+        'Pose  X ' + fmtM(xr.lastPos.x) + '  Y ' + fmtM(xr.lastPos.y) + '  Z ' + fmtM(xr.lastPos.z) + ' m',
+        'En la habitación  X ' + fmtM(xr.headPos.x) + '  Y ' + xr.headPos.y.toFixed(2) +
+          '  Z ' + fmtM(xr.headPos.z) + ' m · desplazamiento ' + xr.disp.toFixed(2) + ' m',
+        hint
+      ]
+    };
+  }
+
+  // Cartelito dentro de la escena: se ve en los dos ojos aunque el navegador
+  // no conceda dom-overlay para el HTML.
+  var hudCanvas = document.createElement('canvas');
+  hudCanvas.width = 760; hudCanvas.height = 240;
+  var hudCtx = hudCanvas.getContext('2d');
+  var hudTex = new THREE.CanvasTexture(hudCanvas);
+  hudTex.colorSpace = THREE.SRGBColorSpace;
+  var hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.246),
+    new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false }));
+  hudMesh.renderOrder = 999;
+  hudMesh.visible = false;
+  scene.add(hudMesh);
+
+  function drawXrHud() {
+    var d = xrDiagLines();
+    var c = hudCtx, w = hudCanvas.width, h = hudCanvas.height;
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = 'rgba(5,11,15,.82)';
+    c.strokeStyle = d.ok ? 'rgba(120,220,150,.9)' : 'rgba(255,170,110,.95)';
+    c.lineWidth = 4;
+    c.beginPath();
+    if (c.roundRect) c.roundRect(4, 4, w - 8, h - 8, 26); else c.rect(4, 4, w - 8, h - 8);
+    c.fill(); c.stroke();
+    c.textAlign = 'center';
+    c.fillStyle = d.ok ? '#9fe8b4' : '#ffc98a';
+    c.font = '800 37px system-ui, sans-serif';
+    c.fillText(d.lines[0], w / 2, 56);
+    c.fillStyle = '#f2f7f9';
+    c.font = '700 34px ui-monospace, Menlo, Consolas, monospace';
+    c.fillText(d.lines[1], w / 2, 112);
+    c.font = '600 27px ui-monospace, Menlo, Consolas, monospace';
+    c.fillText(d.lines[2], w / 2, 158);
+    c.fillStyle = '#b9cdd6';
+    c.font = '500 25px system-ui, sans-serif';
+    c.fillText(d.lines[3], w / 2, 204);
+    hudTex.needsUpdate = true;
+    return d;
+  }
+
+  function refreshXrDiag(force) {
+    var now = performance.now();
+    if (!force && now - state.xr.lastHudAt < 180) return;
+    state.xr.lastHudAt = now;
+    var d = drawXrHud();
+    if (typeof diagEl !== 'undefined' && diagEl) {
+      diagEl.textContent = d.lines.join('\n');
+      diagEl.className = d.ok ? 'ok' : 'bad';
+      diagEl.id = 'xr-diag';
+    }
+    var copies = document.querySelectorAll('#xr-overlay .hud-copy');
+    for (var i = 0; i < copies.length; i++) {
+      copies[i].textContent = d.lines[0] + '\n' + d.lines[1];
+    }
+  }
+
+  function positionXrHud() {
+    if (!hudMesh.visible) return;
+    if (renderer.xr.isPresenting) {
+      xrCamera.getWorldPosition(hudTmpV);
+      xrCamera.getWorldQuaternion(hudTmpQ);
+    } else {
+      hudTmpV.copy(state.xr.headPos);
+      hudTmpQ.copy(state.xr.headQuat);
+    }
+    hudFwd.set(0, 0, -1).applyQuaternion(hudTmpQ);
+    hudUp.set(0, 1, 0).applyQuaternion(hudTmpQ);
+    hudMesh.position.copy(hudTmpV)
+      .addScaledVector(hudFwd, 1.15)
+      .addScaledVector(hudUp, -0.5);
+    hudMesh.quaternion.copy(hudTmpQ);
+    refreshXrDiag(false);
+  }
+
   /* ================= UI ================= */
   var panel = $('panel'), vrbar = $('vrbar'), toast = $('toast');
+  var diagEl = $('xr-diag'), xrOverlay = $('xr-overlay');
+  function setDiag(text, kind) {
+    diagEl.textContent = text;
+    diagEl.className = kind || '';
+  }
   var toastTimer = null, vrbarTimer = null;
   function showToast(text, ms) {
     toast.querySelector('.l').textContent = text;
@@ -1092,30 +1375,40 @@ function initVisor() {
   btnCardboard.addEventListener('click', function () { setMode('cardboard'); });
   btnWebxr.addEventListener('click', function () { if (state.webxrMode) setMode('webxr'); });
 
-  if (navigator.xr && navigator.xr.isSessionSupported) {
-    Promise.resolve()
-      .then(function () { return navigator.xr.isSessionSupported('immersive-vr'); })
-      .then(function (vr) {
-        if (vr) { state.webxrMode = 'immersive-vr'; return null; }
-        return navigator.xr.isSessionSupported('immersive-ar');
-      })
-      .then(function (ar) {
-        if (!state.webxrMode && ar) state.webxrMode = 'immersive-ar';
-        if (state.webxrMode) {
-          btnWebxr.disabled = false;
-          $('webxr-desc').textContent = state.webxrMode === 'immersive-vr'
-            ? 'Posición y orientación reales del visor'
-            : 'Posición real con sensores; escena virtual opaca, sin imagen de cámara';
-        } else {
-          $('webxr-desc').textContent = 'No disponible en este navegador: usa Cardboard';
-        }
-      })
-      .catch(function () {
+  function probeWebXR() {
+    if (!navigator.xr || !navigator.xr.isSessionSupported) {
+      $('webxr-desc').textContent = 'No disponible en este navegador: usa Cardboard';
+      setDiag('6DOF: este navegador no ofrece WebXR (navigator.xr no existe).\n' +
+        'El modo Cardboard con giroscopio y acelerómetro sigue disponible.', 'bad');
+      return;
+    }
+    Promise.all([
+      navigator.xr.isSessionSupported('immersive-vr').catch(function () { return false; }),
+      navigator.xr.isSessionSupported('immersive-ar').catch(function () { return false; })
+    ]).then(function (res) {
+      state.xrSupport.vr = !!res[0];
+      state.xrSupport.ar = !!res[1];
+      // En el móvil lo útil es immersive-ar (ARCore); immersive-vr es para visores reales
+      state.webxrMode = state.xrSupport.ar ? 'immersive-ar'
+        : (state.xrSupport.vr ? 'immersive-vr' : null);
+      if (state.webxrMode) {
+        btnWebxr.disabled = false;
+        $('webxr-desc').textContent = state.webxrMode === 'immersive-ar'
+          ? 'Posición real 6DOF (ARCore) en dos vistas; escena opaca, sin imagen de cámara'
+          : 'Posición y orientación reales del visor';
+        setDiag('6DOF: immersive-vr ' + (state.xrSupport.vr ? 'sí' : 'no') +
+          ' · immersive-ar ' + (state.xrSupport.ar ? 'sí' : 'no') +
+          '.\nPulsa «Entrar con WebXR (6DOF)» y muévete: verás tu posición X/Y/Z en pantalla.');
+      } else {
+        btnWebxr.disabled = true;
         $('webxr-desc').textContent = 'No disponible en este navegador: usa Cardboard';
-      });
-  } else {
-    $('webxr-desc').textContent = 'No disponible en este navegador: usa Cardboard';
+        setDiag('6DOF: ni immersive-vr ni immersive-ar están soportados aquí.\n' +
+          'En Android hace falta Chrome actualizado y ARCore (Servicios de Google Play para RA) ' +
+          'compatible con el móvil. Mientras tanto, usa el modo Cardboard.', 'bad');
+      }
+    });
   }
+  probeWebXR();
 
   /* Permisos de sensores (iOS los pide; Android no) */
   function requestSensorPermission() {
@@ -1151,6 +1444,8 @@ function initVisor() {
     panel.classList.remove('hidden');
     vrbar.classList.remove('show');
     toast.classList.remove('show');
+    xrOverlay.classList.remove('show');
+    hudMesh.visible = false;
   }
 
   function goFullscreenLandscape() {
@@ -1187,7 +1482,7 @@ function initVisor() {
   }
   document.addEventListener('fullscreenchange', function () {
     resize();
-    if (!document.fullscreenElement && state.inVR && !renderer.xr.isPresenting) {
+    if (!document.fullscreenElement && state.inVR && !renderer.xr.isPresenting && !state.xr.active) {
       // Salió con el gesto del sistema: volver a los ajustes
       exitVrUi();
       setStatus('Has salido de pantalla completa. Ajusta lo que quieras y vuelve a entrar.');
@@ -1229,31 +1524,258 @@ function initVisor() {
     });
   }
 
-  function enterWebXR() {
+  /* ---------- WebXR 6DOF ---------- */
+  function xrErrorEs(err) {
+    var name = (err && err.name) || '';
+    var msg = (err && err.message) || String(err || '');
+    if (err && err.code === 'viewer-only') {
+      return 'La sesión arrancó pero solo ofrecía el espacio «viewer», que no sigue tu posición ' +
+        '(la pose sería siempre la misma). Se ha cerrado para no fingir un 6DOF que no existe.';
+    }
+    if (err && err.code === 'no-layer') {
+      return 'La sesión arrancó pero no se pudo crear la capa de dibujo WebXR en este navegador.';
+    }
+    if (name === 'NotAllowedError') {
+      return 'Permiso denegado: acepta el permiso que pide Chrome al entrar ' +
+        '(la cámara trasera solo se usa para calcular tu posición; no se muestra su imagen).';
+    }
+    if (name === 'NotSupportedError') {
+      return 'Este móvil o navegador no soporta la sesión 6DOF: en Android hace falta Chrome ' +
+        'actualizado y ARCore (Servicios de Google Play para RA) instalado y compatible.';
+    }
+    if (name === 'SecurityError') {
+      return 'WebXR exige una página segura (HTTPS). Abre el visor desde su dirección https.';
+    }
+    if (name === 'InvalidStateError') {
+      return 'El navegador no estaba listo para abrir la sesión (quizá ya había una activa). ' +
+        'Cierra otras pestañas con RA/VR y reinténtalo.';
+    }
+    if (name === 'AbortError') {
+      return 'La sesión se interrumpió antes de arrancar (permiso o ARCore no listo). Reinténtalo.';
+    }
+    return 'No se pudo iniciar el 6DOF' + (name ? ' (' + name + (msg ? ': ' + msg : '') + ')' : '') + '.';
+  }
+
+  function failWebXR(err) {
+    var xr = state.xr;
+    xr.active = false; xr.session = null; xr.baseLayer = null;
+    enterBtn.disabled = false;
+    exitVrUi();
+    resize();
+    setMode('cardboard');   // la alternativa queda lista, sin fingir que el 6DOF va
+    var text = xrErrorEs(err);
+    setStatus(text + ' Te dejo en modo Cardboard: pulsa «Entrar en VR» para usar ' +
+      'giroscopio y acelerómetro.', true);
+    setDiag('6DOF: NO activo.\n' + text + '\nAlternativa lista: modo Cardboard ' +
+      '(giroscopio + desplazamiento aproximado con el acelerómetro).', 'bad');
+  }
+
+  // Pide la sesión probando combinaciones de features; solo reintenta cuando el
+  // fallo es de compatibilidad, nunca tras un permiso denegado.
+  async function requestXrSession(mode) {
+    var attempts = [
+      { requiredFeatures: ['local'],
+        optionalFeatures: ['local-floor', 'bounded-floor', 'dom-overlay'],
+        domOverlay: { root: xrOverlay } },
+      { optionalFeatures: ['local', 'local-floor', 'bounded-floor', 'dom-overlay'],
+        domOverlay: { root: xrOverlay } },
+      { optionalFeatures: ['local', 'local-floor', 'bounded-floor'] },
+      { optionalFeatures: ['local'] }
+    ];
+    var lastErr = null;
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        return await navigator.xr.requestSession(mode, attempts[i]);
+      } catch (err) {
+        lastErr = err;
+        if (!err || (err.name !== 'NotSupportedError' && err.name !== 'TypeError')) throw err;
+      }
+    }
+    throw lastErr;
+  }
+
+  // Espacio de referencia CON seguimiento posicional; 'viewer' no vale (pose fija)
+  async function pickRefSpace(session) {
+    var types = ['local-floor', 'bounded-floor', 'local'];
+    for (var i = 0; i < types.length; i++) {
+      try {
+        var space = await session.requestReferenceSpace(types[i]);
+        return { space: space, type: types[i], floor: types[i] !== 'local' };
+      } catch (err) { /* probar el siguiente */ }
+    }
+    return null;
+  }
+
+  function beginXrState(mode, ref) {
+    var xr = state.xr;
+    xr.mode = mode;
+    xr.refSpace = ref.space;
+    xr.refType = ref.type;
+    xr.floor = ref.floor;
+    xr.poseSeen = false; xr.emulated = false; xr.poseLost = false;
+    xr.originSet = false; xr.recenterPending = true;
+    xr.disp = 0; xr.maxDisp = 0; xr.frames = 0;
+    xr.headPos.set(0, 1.6, 0); xr.headQuat.identity(); xr.lastPos.set(0, 0, 0);
+    xr.startedAt = performance.now();
+    xr.errorShown = false;
+    hudMesh.visible = true;
+    refreshXrDiag(true);
+  }
+
+  function onXrSessionEnd() {
+    var xr = state.xr;
+    var wasActive = xr.active || renderer.xr.isPresenting;
+    xr.active = false; xr.session = null; xr.baseLayer = null; xr.refSpace = null;
+    rig.position.set(0, 1.6, 0); rig.rotation.set(0, 0, 0);
+    exitVrUi();
+    resize();
+    if (!wasActive && !state.inVR) return;
+    if (!xr.poseSeen) {
+      setStatus('Sesión 6DOF terminada sin recibir ni una pose: el seguimiento no llegó a funcionar. ' +
+        'Prueba el modo Cardboard.', true);
+      setDiag('6DOF: la sesión terminó sin poses (sin seguimiento).\n' +
+        'Revisa el permiso de cámara y que ARCore esté instalado; o usa el modo Cardboard.', 'bad');
+    } else if (xr.emulated) {
+      setStatus('Sesión 6DOF terminada. Ojo: la posición era emulada (solo giro), ' +
+        'ARCore no estaba siguiendo tu desplazamiento.', true);
+      refreshXrDiag(true);
+    } else {
+      setStatus('Sesión 6DOF terminada. Desplazamiento máximo registrado: ' +
+        xr.maxDisp.toFixed(2) + ' m.');
+      refreshXrDiag(true);
+    }
+  }
+
+  // Bucle de la sesión immersive-ar: pose -> dos ojos -> capa WebXR.
+  // La capa es opaca (alpha:false y quad con alfa 1): no se ve la cámara.
+  function xrFrame(time, frame) {
+    var xr = state.xr;
+    var session = frame.session;
+    if (!xr.active || xr.session !== session) return;
+    session.requestAnimationFrame(xrFrame);
+    try {
+      stepWorld();
+      xr.frames++;
+      var pose = null;
+      try { pose = frame.getViewerPose(xr.refSpace); } catch (e) { pose = null; }
+      if (pose) {
+        noteXrPose(pose);                    // posición + orientación
+      } else if (xr.poseSeen) {
+        xr.poseLost = true;                  // se mantiene la última cabeza
+      }
+      placeEyes(xr.headPos, xr.headQuat);    // la pose manda en los dos ojos
+      positionXrHud();
+
+      var layer = xr.baseLayer;
+      var W = layer.framebufferWidth, H = layer.framebufferHeight;
+      renderStereo(W, H);
+      if (xrRT.width !== W || xrRT.height !== H) xrRT.setSize(W, H);
+      renderer.setRenderTargetFramebuffer(xrRT, layer.framebuffer);
+      renderer.setRenderTarget(xrRT);        // viewport = tamaño de la capa
+      presentQuad(0.6);
+      renderer.setRenderTarget(null);
+    } catch (err) {
+      if (!xr.errorShown) {
+        xr.errorShown = true;
+        showError('Error en la sesión 6DOF: ' + ((err && err.message) || err));
+        setDiag('6DOF: error dibujando la sesión: ' + ((err && err.message) || err), 'bad');
+      }
+    }
+  }
+
+  async function startManualAr(session) {
+    var xr = state.xr;
+    if (typeof XRWebGLLayer === 'undefined' ||
+        typeof renderer.setRenderTargetFramebuffer !== 'function') {
+      var e1 = new Error('sin capa WebXR'); e1.code = 'no-layer';
+      try { await session.end(); } catch (e) {}
+      throw e1;
+    }
+    var gl = renderer.getContext();
+    if (gl.makeXRCompatible) await gl.makeXRCompatible();
+    var layer;
+    try {
+      layer = new XRWebGLLayer(session, gl, {
+        alpha: false, antialias: true, depth: true, stencil: false,
+        framebufferScaleFactor: 1
+      });
+    } catch (err) {
+      var e2 = new Error((err && err.message) || 'capa'); e2.code = 'no-layer';
+      try { await session.end(); } catch (e) {}
+      throw e2;
+    }
+    session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 80 });
+    var ref = await pickRefSpace(session);
+    if (!ref) {
+      var e3 = new Error('solo viewer'); e3.code = 'viewer-only';
+      try { await session.end(); } catch (e) {}
+      throw e3;
+    }
+    xr.session = session;
+    xr.baseLayer = layer;
+    xr.active = true;
+    renderer.setPixelRatio(1);   // viewport exacto en píxeles de la capa
+    beginXrState('immersive-ar', ref);
+    session.addEventListener('end', onXrSessionEnd);
+    session.addEventListener('select', function () { recenter(); });
+    enterVrUi();
+    vrbar.classList.remove('show');
+    xrOverlay.classList.add('show');
+    clock.getDelta();
+    session.requestAnimationFrame(xrFrame);
+    setStatus('6DOF activo (immersive-ar, ' + ref.type + '): muévete y mira cómo cambian X/Y/Z ' +
+      'en el indicador. La habitación es opaca; no se muestra la cámara.');
+  }
+
+  async function startHeadsetVr(session) {
+    var xr = state.xr;
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(session);
+    var ref = await pickRefSpace(session);
+    if (ref) {
+      renderer.xr.setReferenceSpace(ref.space);
+      beginXrState('immersive-vr', ref);
+      rig.position.set(0, ref.floor ? 0 : 1.6, 0);
+      rig.rotation.set(0, 0, 0);
+    } else {
+      beginXrState('immersive-vr', { space: renderer.xr.getReferenceSpace(), type: 'local', floor: false });
+      rig.position.set(0, 1.6, 0);
+    }
+    xr.session = session;
+    session.addEventListener('end', onXrSessionEnd);
+    enterVrUi();
+    vrbar.classList.remove('show');
+    xrOverlay.classList.add('show');
+    setStatus('6DOF activo (immersive-vr): posición y orientación reales del visor.');
+  }
+
+  async function enterWebXR() {
     if (!navigator.xr || !state.webxrMode) {
-      setStatus('WebXR no está disponible aquí. Usa el modo Cardboard.', true);
+      failWebXR(new Error('WebXR no disponible'));
       return;
     }
     enterBtn.disabled = true;
-    setStatus('Iniciando sesión WebXR…');
-    navigator.xr.requestSession(state.webxrMode, {
-      optionalFeatures: ['local-floor', 'bounded-floor']
-    }).then(function (session) {
-      session.addEventListener('end', function () {
-        exitVrUi();
-        setStatus('Sesión WebXR terminada.');
-      });
-      return renderer.xr.setSession(session);
-    }).then(function () {
+    setStatus('Pidiendo sesión WebXR 6DOF… acepta el permiso si Chrome lo pregunta.');
+    setDiag('6DOF: pidiendo sesión ' + state.webxrMode + '…');
+    try {
+      var session = await requestXrSession(state.webxrMode);
+      if (state.webxrMode === 'immersive-ar') await startManualAr(session);
+      else await startHeadsetVr(session);
       enterBtn.disabled = false;
-      enterVrUi();
-      vrbar.classList.remove('show');
-      setStatus('WebXR activo: posición y orientación reales. La escena es virtual y opaca; no se muestra la cámara.');
-    }).catch(function (err) {
-      enterBtn.disabled = false;
-      setStatus('No se pudo iniciar WebXR (' + ((err && err.message) || err) +
-        '). Prueba el modo Cardboard.', true);
-    });
+    } catch (err) {
+      // Si immersive-vr falló pero hay immersive-ar, probar esa vía
+      if (state.webxrMode === 'immersive-vr' && state.xrSupport.ar &&
+          err && err.name === 'NotSupportedError') {
+        try {
+          state.webxrMode = 'immersive-ar';
+          var arSession = await requestXrSession('immersive-ar');
+          await startManualAr(arSession);
+          enterBtn.disabled = false;
+          return;
+        } catch (err2) { failWebXR(err2); return; }
+      }
+      failWebXR(err);
+    }
   }
 
   enterBtn.addEventListener('click', function () {
@@ -1297,12 +1819,25 @@ function initVisor() {
       setStatus('Ajusta y vuelve a entrar cuando quieras.');
     });
   });
-  $('vr-exit').addEventListener('click', function () {
+  function endXrSession() {
+    if (state.xr.session) {
+      var s = state.xr.session;
+      state.xr.session = null;
+      s.end().catch(function () {});
+      return true;
+    }
     if (renderer.xr.isPresenting && renderer.xr.getSession()) {
       renderer.xr.getSession().end().catch(function () {});
+      return true;
     }
+    return false;
+  }
+  $('vr-exit').addEventListener('click', function () {
+    if (endXrSession()) return;   // el evento 'end' limpia la interfaz
     leaveFullscreen().then(exitVrUi);
   });
+  $('xr-exit').addEventListener('click', function () { endXrSession(); });
+  $('xr-recenter').addEventListener('click', function () { recenter(); });
 
   setStatus('Arrastra para mirar alrededor. Cuando lo tengas claro, pulsa «Entrar en VR».');
 }
